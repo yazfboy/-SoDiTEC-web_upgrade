@@ -1,0 +1,16 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "soditec-demo",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public" },
+  "d1_databases": [
+    { "binding": "DB0", "database_name": "soditec-0", "database_id": "00000000-0000-0000-0000-000000000000" },
+    { "binding": "DB1", "database_name": "soditec-1", "database_id": "00000000-0000-0000-0000-000000000001" },
+    { "binding": "DB2", "database_name": "soditec-2", "database_id": "00000000-0000-0000-0000-000000000002" },
+    { "binding": "DB3", "database_name": "soditec-3", "database_id": "00000000-0000-0000-0000-000000000003" },
+    { "binding": "DB4", "database_name": "soditec-4", "database_id": "00000000-0000-0000-0000-000000000004" }
+  ]
+}

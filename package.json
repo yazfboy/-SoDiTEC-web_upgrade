@@ -1,0 +1,12 @@
+{
+  "name": "soditec-web-upgrade",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node local/server.js",
+    "test": "node --test test/flow.test.js",
+    "test:load": "node test/load.js"
+  }
+}

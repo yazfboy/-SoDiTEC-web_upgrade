@@ -1,0 +1,50 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createDraft, setAnswer, submission } from '../public/session.js';
+import { exportCsv } from '../public/export.js';
+import { fixture, parseExport, readDb, send, TOKEN } from './fixture.js';
+
+test('đề tĩnh, kiểm tra đầu vào, mất phản hồi sau khi lưu, gửi lại và xuất CSV', async (t) => {
+  const context = await fixture();
+  t.after(context.dispose);
+  const { origin, dataDir, dropped } = context;
+  const html = await fetch(origin).then((response) => response.text());
+  assert.match(html, /Phòng thi SoDiTEC/);
+  const response = await fetch(`${origin}/exam.json`);
+  const exam = await response.json();
+  assert.ok(exam.questions.every((question) => !('answer' in question)));
+  assert.equal((await fetch(`${origin}/src/worker.js`)).status, 404);
+  assert.equal((await fetch(`${origin}/api/export?shard=0`)).status, 401);
+  assert.equal((await fetch(`${origin}/admin.html`)).status, 200);
+  const draft = createDraft(exam, 'SDT-00001');
+  setAnswer(draft, exam.questions[0], 'C');
+  setAnswer(draft, exam.questions[0], 'B');
+  setAnswer(draft, exam.questions[1], ' BiT ');
+  setAnswer(draft, exam.questions[2], 'D');
+  setAnswer(draft, exam.questions[3], '=1+1,"thử"');
+  setAnswer(draft, exam.questions[4], 'A');
+  const payload = submission(draft);
+  assert.equal((await send(origin, { ...payload, studentCode: 'SDT-05001' })).status, 400);
+  assert.equal((await send(origin, { ...payload, answers: { ...payload.answers, q1: 'Z' } })).status, 400);
+  assert.equal(readDb(dataDir).rows.length, 0);
+
+  await assert.rejects(send(origin, payload, 'flow'), { name: 'TypeError' });
+  const first = readDb(dataDir).rows[0];
+  assert.ok(first.receipt);
+  assert.equal(first.score, 4);
+  assert.deepEqual(JSON.parse(first.answers_json), payload.answers);
+  const retries = await Promise.all([send(origin, payload), send(origin, payload)]);
+  for (const retry of retries) {
+    assert.equal(retry.status, 200);
+    assert.deepEqual(await retry.json(), { receipt: first.receipt, submittedAt: first.submitted_at });
+  }
+  assert.equal(dropped.get('flow').receipt, first.receipt);
+  assert.equal((await send(origin, { ...payload, attemptId: crypto.randomUUID() })).status, 409);
+  assert.equal((await send(origin, { ...payload, answers: { ...payload.answers, q1: 'D' } })).status, 409);
+  assert.equal(readDb(dataDir).rows.length, 1);
+  const [header, data] = parseExport(await exportCsv(TOKEN, origin));
+  assert.deepEqual(header, ['ma_hoc_sinh', 'ma_luot', 'thoi_gian_nop_utc', 'ma_xac_nhan',
+    'q1', 'q2', 'q3', 'q4', 'q5', 'diem', 'diem_toi_da']);
+  assert.deepEqual(data, [payload.studentCode, payload.attemptId, first.submitted_at,
+    first.receipt, 'B', ' BiT ', 'D', "'=1+1,\"thử\"", 'A', '4', '5']);
+});

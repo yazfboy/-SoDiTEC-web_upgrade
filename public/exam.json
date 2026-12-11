@@ -1,0 +1,34 @@
+{
+  "id": "soditec-demo-v1",
+  "title": "Kiến thức công nghệ",
+  "questions": [
+    {
+      "id": "q1",
+      "kind": "choice",
+      "prompt": "Thiết bị nào dùng để nhập văn bản vào máy tính?",
+      "options": ["Màn hình", "Bàn phím", "Loa", "Máy chiếu"]
+    },
+    {
+      "id": "q2",
+      "kind": "short",
+      "prompt": "Viết tên đơn vị thông tin nhỏ nhất trong máy tính, gồm ba chữ cái."
+    },
+    {
+      "id": "q3",
+      "kind": "choice",
+      "prompt": "Mật khẩu nào dưới đây khó đoán nhất?",
+      "options": ["12345678", "password", "abcdefgh", "Ve7!mQ2#zx"]
+    },
+    {
+      "id": "q4",
+      "kind": "short",
+      "prompt": "Trong hệ đếm thập phân, số nhị phân 1010 có giá trị bao nhiêu?"
+    },
+    {
+      "id": "q5",
+      "kind": "choice",
+      "prompt": "Để giữ lại một bản sao của tệp phòng khi tệp gốc bị mất, em nên làm gì?",
+      "options": ["Sao lưu tệp", "Đổi tên tệp", "Thu nhỏ cửa sổ", "Xóa tệp gốc"]
+    }
+  ]
+}

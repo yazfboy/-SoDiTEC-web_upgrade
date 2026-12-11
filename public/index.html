@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f7ff">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+  <title>Phòng thi SoDiTEC</title>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="/">SoDiTEC</a>
+      <a class="header-link" href="/admin.html">Quản lý bài nộp</a>
+    </div>
+  </header>
+  <main class="shell main">
+    <section id="welcome" class="card entry">
+      <p class="eyebrow">Đề thi thử</p>
+      <h1>Kiến thức công nghệ</h1>
+      <p class="intro">5 câu hỏi trắc nghiệm và điền ngắn dành cho thành viên CLB SoDiTEC.</p>
+      <form id="start-form" class="entry-form">
+        <label for="student-code">Mã học sinh</label>
+        <input id="student-code" type="text" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="code-hint start-error" placeholder="VD: SDT-00001">
+        <p id="code-hint" class="hint">Mã thử từ SDT-00001 đến SDT-05000.</p>
+        <p id="start-error" class="error" role="alert" hidden></p>
+        <button type="submit" class="primary">Mở đề</button>
+      </form>
+    </section>
+
+    <section id="quiz" hidden>
+      <div class="exam-heading">
+        <div>
+          <p class="eyebrow">Đề thi thử</p>
+          <h1 id="exam-title"></h1>
+        </div>
+        <span id="student-label" class="code"></span>
+      </div>
+      <div class="quiz-layout">
+        <article class="card question">
+          <p id="question-position" class="eyebrow"></p>
+          <h2 id="question-title" tabindex="-1"></h2>
+          <div id="answer-field"></div>
+          <div class="question-navigation">
+            <button id="previous" class="secondary" type="button">Câu trước</button>
+            <button id="next" class="primary" type="button">Câu tiếp</button>
+          </div>
+        </article>
+        <aside class="card progress-card">
+          <h2>Các câu hỏi</h2>
+          <p id="progress-text" class="hint" role="status"></p>
+          <progress id="progress-bar" aria-label="Số câu đã trả lời" value="0" max="5"></progress>
+          <nav id="question-list" aria-label="Chuyển đến câu hỏi"></nav>
+          <button id="review-button" type="button" class="primary wide">Nộp bài</button>
+          <p id="draft-status" class="hint" aria-live="polite">Bản nháp được lưu trên thiết bị này.</p>
+          <button class="text-button switch-code" type="button">Đổi mã học sinh</button>
+        </aside>
+      </div>
+    </section>
+
+    <dialog id="review" aria-labelledby="review-title">
+      <form method="dialog">
+        <h2 id="review-title">Xác nhận nộp bài</h2>
+        <p id="review-count"></p>
+        <p>Đáp án sẽ được khóa để gửi tới máy chủ.</p>
+        <div class="dialog-actions">
+          <button class="secondary" value="cancel" autofocus>Quay lại làm bài</button>
+          <button id="confirm-submit" class="primary" value="submit">Nộp bài</button>
+        </div>
+      </form>
+    </dialog>
+
+    <section id="pending" class="card entry" hidden>
+      <h1 id="pending-title" tabindex="-1">Đang gửi bài</h1>
+      <p id="submit-status" role="status">Đang chờ xác nhận từ máy chủ.</p>
+      <button id="retry" class="primary" type="button" hidden>Gửi lại bài</button>
+      <button class="text-button switch-code" type="button" hidden>Đổi mã học sinh</button>
+    </section>
+
+    <section id="receipt" class="card entry receipt" hidden>
+      <p class="eyebrow">Nộp bài thành công</p>
+      <h1 tabindex="-1">Đã nhận bài</h1>
+      <dl>
+        <dt>Mã học sinh</dt><dd id="receipt-student"></dd>
+        <dt>Mã xác nhận</dt><dd id="receipt-code" class="receipt-code"></dd>
+        <dt>Thời gian nộp</dt><dd id="receipt-time"></dd>
+      </dl>
+      <button class="text-button switch-code" type="button">Đổi mã học sinh</button>
+    </section>
+    <noscript>Hãy bật JavaScript để mở đề và nộp bài.</noscript>
+  </main>
+  <footer class="shell site-footer">Câu lạc bộ SoDiTEC</footer>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

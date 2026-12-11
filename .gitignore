@@ -1,0 +1,7 @@
+.data/
+.wrangler/
+.dev.vars*
+.env*
+node_modules/
+wrangler.jsonc
+load-result*.json

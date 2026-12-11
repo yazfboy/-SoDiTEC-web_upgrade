@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f7ff">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+  <title>Quản lý bài nộp · SoDiTEC</title>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="/">SoDiTEC</a>
+      <a class="header-link" href="/">Phòng thi</a>
+    </div>
+  </header>
+  <main class="shell main">
+    <section class="card entry">
+      <h1>Quản lý bài nộp</h1>
+      <p class="intro">Tải mã học sinh, đáp án và điểm của ca thi dưới dạng CSV.</p>
+      <form id="export-form" class="entry-form">
+        <label for="admin-token">Mã quản lý</label>
+        <input id="admin-token" type="password" autocomplete="current-password" required>
+        <button class="primary" type="submit">Tải CSV</button>
+        <p id="export-status" role="status" class="hint"></p>
+      </form>
+    </section>
+  </main>
+  <footer class="shell site-footer">Câu lạc bộ SoDiTEC</footer>
+  <script type="module" src="/admin.js"></script>
+</body>
+</html>
