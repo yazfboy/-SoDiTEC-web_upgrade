@@ -1,0 +1,85 @@
+{
+  "startedAt": "2026-12-12T02:10:20.895Z",
+  "source": {
+    "commit": "8cae64fdeae7c29eae087225ee1818893b2817ab",
+    "workingTreeChanged": false
+  },
+  "environment": {
+    "host": "win32",
+    "release": "10.0.26300",
+    "cpu": "Intel(R) Core(TM) i9-8950HK CPU @ 2.90GHz",
+    "threads": 12,
+    "ramGiB": 16,
+    "node": "v24.20.0",
+    "server": "loopback; Wrangler 4.173.1 Workerd; five simulated D1; workerd-batch",
+    "connections": "up to 128 HTTP/1.1 connections",
+    "faultInjection": "client discards a committed HTTP response"
+  },
+  "scenarios": [
+    {
+      "scenario": "spike",
+      "size": 5000,
+      "openingWindowMs": 100000,
+      "submitWindowMs": 60000,
+      "active": 5000,
+      "activeAt": "2026-12-12T02:12:18.511Z",
+      "firstClickAt": "2026-12-12T02:12:19.516Z",
+      "lastClickAt": "2026-12-12T02:13:19.417Z",
+      "clickSpanMs": 59900.73,
+      "clicksBeforeDeadline": 5000,
+      "scheduledInFinal8s": 4000,
+      "clicksInFinal8s": 4000,
+      "openP95Ms": 152.02,
+      "submitP95Ms": 20094.56,
+      "confirmed": 4392,
+      "within2s": 1491,
+      "submitFromDueP95Ms": 20100.13,
+      "openErrors": 0,
+      "missingConfirmation": 608,
+      "totalPostErrors": 2629,
+      "injectedErrors": 37,
+      "unexpectedPostErrors": 2592,
+      "errorExamples": [
+        "response intentionally dropped",
+        "The operation was aborted",
+        "connect ECONNREFUSED 127.0.0.1:64542"
+      ],
+      "requests": {
+        "static": 25000,
+        "staticRetries": 0,
+        "warmup": 0,
+        "post": 7021,
+        "csv": 40
+      },
+      "peakPostsPerSecond": 842,
+      "p95ScheduleLagMs": 15.25,
+      "d1": {
+        "calls": 1348,
+        "maxBatchSize": 95,
+        "p95CallMs": 152,
+        "rowsRead": 16749,
+        "rowsWritten": 4107
+      },
+      "workerP95Ms": 428,
+      "data": {
+        "db": 4992,
+        "csv": 4992,
+        "lost": 8,
+        "csvMissing": 8,
+        "unexpected": 0,
+        "dbDuplicates": 0,
+        "csvDuplicates": 0,
+        "receiptDuplicates": 0,
+        "mismatches": 600,
+        "recoveredDrops": 20,
+        "faultTestFailures": 30
+      },
+      "logicalDbBytes": null,
+      "sqliteFilesBytes": null,
+      "csvBytes": 813048,
+      "csvMs": 850.66,
+      "pass": false
+    }
+  ],
+  "updatedAt": "2026-12-12T02:13:55.569Z"
+}

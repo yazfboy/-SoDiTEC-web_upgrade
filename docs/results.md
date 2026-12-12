@@ -1,5 +1,7 @@
 # Kết quả kiểm thử
 
+Xem [đợt đo lại với gom lô D1 trên Workerd và Cloudflare Free](d1-batching.md) để biết kết quả mới nhất.
+
 ## Sau review ngày 12/12/2026
 
 Mã được đo là `c69a9b8`. Máy chủ Node gom lệnh ghi theo từng SQLite trong cửa sổ 12 ms. Mỗi giao dịch giữ `synchronous=FULL` và chỉ trả xác nhận sau `COMMIT`. Kịch bản dồn gắt lên lịch 4.000 lượt trong 8 giây cuối và kiểm tra thời điểm bấm thực tế. Trang thật và bài đo chính dùng chung logic gửi lại.

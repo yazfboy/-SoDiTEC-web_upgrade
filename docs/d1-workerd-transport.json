@@ -1,0 +1,9 @@
+{
+  "diagnostic": "Wrangler dev, same Worker grading and DO RPC, storage intentionally absent",
+  "size": 4000,
+  "targetPerSecond": 500,
+  "succeeded": 4000,
+  "within2s": 2887,
+  "p95Ms": 2982.4763999999996,
+  "errors": []
+}

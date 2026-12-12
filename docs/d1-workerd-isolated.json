@@ -1,0 +1,146 @@
+{
+  "at": "2026-12-12T02:16:50.658Z",
+  "origin": "http://127.0.0.1:8804",
+  "size": 5000,
+  "pattern": "spike",
+  "windowMs": 58000,
+  "opened": 5000,
+  "openErrors": 0,
+  "staticGets": 25000,
+  "peakConcurrentOpening": 3537,
+  "allActiveBeforeFirstSubmit": true,
+  "gapMs": 1025,
+  "submitSpanMs": 57975.9,
+  "startedWithin60s": 5000,
+  "posts": 5050,
+  "peakPostsPerSecond": 533,
+  "peakInflight": 1756,
+  "confirmed": 5000,
+  "within2sOfAll": 2043,
+  "within2sPercentOfAll": 40.86,
+  "openLatencyMs": {
+    "n": 5000,
+    "p50": 25363.01,
+    "p95": 28956.32,
+    "p99": 29145.08,
+    "max": 29231.42
+  },
+  "submitFromDueMs": {
+    "n": 5000,
+    "p50": 2491.18,
+    "p95": 7064.75,
+    "p99": 7321.99,
+    "max": 10742.24
+  },
+  "submitFromSendMs": {
+    "n": 5000,
+    "p50": 2485.77,
+    "p95": 7062.15,
+    "p99": 7320.77,
+    "max": 10741.03
+  },
+  "slowOver200ms": {
+    "count": 4007,
+    "seconds": {
+      "0": 3,
+      "6": 1,
+      "7": 1,
+      "8": 2,
+      "9": 1,
+      "11": 1,
+      "26": 1,
+      "27": 1,
+      "36": 1,
+      "45": 1,
+      "46": 1,
+      "49": 1,
+      "50": 522,
+      "51": 515,
+      "52": 493,
+      "53": 512,
+      "54": 506,
+      "55": 494,
+      "56": 490,
+      "57": 460
+    }
+  },
+  "httpErrors": {},
+  "networkErrors": {},
+  "injectedLost": 50,
+  "export": {
+    "pages": 40,
+    "errors": 0,
+    "bytes": 920447,
+    "header": [
+      "ma_hoc_sinh",
+      "ma_luot",
+      "thoi_gian_nop_utc",
+      "ma_xac_nhan",
+      "q1",
+      "q2",
+      "q3",
+      "q4",
+      "q5",
+      "diem",
+      "diem_toi_da"
+    ]
+  },
+  "dbFiles": [
+    {
+      "name": "374ae31b0276edfb52cf0c3fe3f8b1712cac94c97c4f163773aedbe6cbf2938e.sqlite",
+      "rows": 1000,
+      "bytes": 258048,
+      "remainders": [
+        3
+      ]
+    },
+    {
+      "name": "3dd27f64a8e6b7092b4dc42ea2a5f93d01d65d27a0f4927b2e4bc344a6a2f6f6.sqlite",
+      "rows": 1000,
+      "bytes": 262144,
+      "remainders": [
+        2
+      ]
+    },
+    {
+      "name": "9ba2b04bf514d9facfd57ed57d849e77241a7adc99d1c1545d06688b43d84248.sqlite",
+      "rows": 1000,
+      "bytes": 258048,
+      "remainders": [
+        0
+      ]
+    },
+    {
+      "name": "a36f84ea60804f30bb0c7f7cad9f5336a6cca0165abdab8b9241d93dbf0b6006.sqlite",
+      "rows": 1000,
+      "bytes": 258048,
+      "remainders": [
+        1
+      ]
+    },
+    {
+      "name": "d52fedb52e90899496edb6e66b1bd64aaa39175cec7a6d8160f6594d8eacb79a.sqlite",
+      "rows": 1000,
+      "bytes": 253952,
+      "remainders": [
+        4
+      ]
+    }
+  ],
+  "audit": {
+    "expected": 5000,
+    "dbRows": 5000,
+    "csvRows": 5000,
+    "lostInDb": 0,
+    "lostInCsv": 0,
+    "duplicateDb": 0,
+    "duplicateCsv": 0,
+    "unexpected": 0,
+    "dbMismatch": 0,
+    "csvMismatch": 0,
+    "receiptMismatch": 0,
+    "lostResponseRecovered": 50,
+    "duplicateReceipts": 0,
+    "examples": []
+  }
+}
