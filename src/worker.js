@@ -8,7 +8,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const INSERT = `INSERT INTO submissions
   (student_code, attempt_id, receipt, submitted_at, answers_json, score)
   VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(student_code) DO NOTHING
-  RETURNING receipt, submitted_at`;
+  RETURNING attempt_id, receipt, submitted_at, answers_json`;
 const EXISTING = `SELECT attempt_id, receipt, submitted_at, answers_json
   FROM submissions WHERE student_code = ?`;
 const EXPORT = `SELECT student_code, attempt_id, receipt, submitted_at, answers_json, score
@@ -64,25 +64,33 @@ async function submit(request, env) {
     score += Number(graded === KEY[question.id]);
   }
 
-  const db = env[`DB${(number - 1) % SHARD_COUNT}`];
+  const shard = (number - 1) % SHARD_COUNT;
   const answersJson = JSON.stringify(answers);
-  const inserted = await db.prepare(INSERT).bind(
+  const values = [
     code, body.attemptId, crypto.randomUUID(), new Date().toISOString(), answersJson, score
-  ).first();
-  if (inserted) return receiptResponse(inserted);
+  ];
+  let row;
+  let timing;
+  if (env.SUBMISSION_BATCHER) {
+    ({ row, timing } = await env.SUBMISSION_BATCHER.getByName(String(shard), { locationHint: 'apac' })
+      .persist(shard, values));
+  } else {
+    const db = env[`DB${shard}`];
+    const started = Date.now();
+    const inserted = await db.prepare(INSERT).bind(...values).first();
+    row = inserted ?? await db.prepare(EXISTING).bind(code).first();
+    if (env.SODITEC_MEASURE === '1') timing = { size: 1, elapsed: Date.now() - started, calls: inserted ? 1 : 2 };
+  }
 
-  const existing = await db.prepare(EXISTING).bind(code).first();
-  if (existing?.attempt_id === body.attemptId && existing.answers_json === answersJson) {
-    return receiptResponse(existing);
+  if (row?.attempt_id === body.attemptId && row.answers_json === answersJson) {
+    const response = json({ receipt: row.receipt, submittedAt: row.submitted_at });
+    if (timing) response.headers.set('X-SoDiTEC-Measure', JSON.stringify(timing));
+    return response;
   }
   return json({ error: 'Mã học sinh này đã có một bài nộp. Liên hệ người quản lý để đối chiếu.' }, 409);
 }
 
-function receiptResponse(row) {
-  return json({ receipt: row.receipt, submittedAt: row.submitted_at });
-}
-
-async function isAdmin(request, token) {
+async function authorized(request, token) {
   const authorization = request.headers.get('Authorization');
   if (!token || !authorization?.startsWith('Bearer ')) return false;
   const encoder = new TextEncoder();
@@ -105,7 +113,7 @@ function csvCell(value) {
 }
 
 async function exportPage(request, env, url) {
-  if (!await isAdmin(request, env.ADMIN_TOKEN)) {
+  if (!await authorized(request, env.ADMIN_TOKEN)) {
     return json({ error: 'Mã quản lý không đúng hoặc chưa được cấu hình.' }, 401);
   }
   const shard = url.searchParams.get('shard');
@@ -142,7 +150,12 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
-      if (url.pathname === '/api/submit' && request.method === 'POST') return await submit(request, env);
+      if (url.pathname === '/api/submit' && request.method === 'POST') {
+        if (env.LOAD_TOKEN && !await authorized(request, env.LOAD_TOKEN)) {
+          return json({ error: 'Cần mã truy cập môi trường thử tải.' }, 401);
+        }
+        return await submit(request, env);
+      }
       if (url.pathname === '/api/export' && request.method === 'GET') return await exportPage(request, env, url);
       return json({ error: 'Không tìm thấy trang.' }, 404);
     } catch (error) {

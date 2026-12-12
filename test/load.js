@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { Agent as HttpAgent, request as httpRequest } from 'node:http';
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { writeFile } from 'node:fs/promises';
 import { availableParallelism, cpus, platform, release, totalmem } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -9,6 +11,39 @@ import { fixture, parseExport, readDb, send, sqliteFileBytes, TOKEN } from './fi
 
 const options = process.argv.slice(2);
 const reportPath = options.find((arg) => !arg.startsWith('--')) ?? 'load-results.json';
+const mode = options.includes('--cloudflare') ? 'cloudflare' :
+  options.includes('--workerd-direct') ? 'workerd-direct' :
+  options.includes('--workerd') ? 'workerd-batch' : 'node';
+let dispatcher;
+let httpAgent;
+let transport = fetch;
+let submitTransport = fetch;
+function socketFetch(sendRequest, agent) {
+  return (url, { body, ...options }) => new Promise((resolve, reject) => {
+    const request = sendRequest(url, {
+      ...options, agent,
+      headers: { ...options.headers, ...(body ? { 'Content-Length': Buffer.byteLength(body) } : {}) }
+    }, (response) => {
+      const chunks = [];
+      response.on('data', (value) => chunks.push(value));
+      response.on('error', reject);
+      response.on('end', () => resolve(new Response(Buffer.concat(chunks),
+        { status: response.statusCode, headers: response.headers })));
+    });
+    request.on('error', reject);
+    request.end(body);
+  });
+}
+if (mode === 'cloudflare') {
+  const { Agent, setGlobalDispatcher } = await import('undici');
+  dispatcher = new Agent({ connections: 12, allowH2: true, maxConcurrentStreams: 80 });
+  setGlobalDispatcher(dispatcher);
+  httpAgent = new HttpsAgent({ keepAlive: true, maxSockets: 128 });
+  submitTransport = socketFetch(httpsRequest, httpAgent);
+} else if (mode.startsWith('workerd')) {
+  httpAgent = new HttpAgent({ keepAlive: true, maxSockets: 128 });
+  submitTransport = transport = socketFetch(httpRequest, httpAgent);
+}
 const scenarios = [];
 let source = null;
 try {
@@ -23,7 +58,12 @@ const report = {
   environment: {
     host: platform(), release: release(), cpu: cpus()[0].model, threads: availableParallelism(),
     ramGiB: Math.round(totalmem() / 2 ** 30), node: process.version,
-    server: 'loopback; separate Node.js process; five SQLite files, WAL, synchronous FULL, 12 ms write batches'
+    server: mode === 'node' ? 'loopback; Node.js; five SQLite files, WAL, synchronous FULL, 12 ms write batches' :
+      mode === 'cloudflare' ? 'HTTPS; Cloudflare Workers Free and five hosted D1' :
+        `loopback; Wrangler 4.173.1 Workerd; five simulated D1; ${mode}`,
+    connections: mode === 'cloudflare' ? 'opening over HTTP/2; separate pool of up to 128 HTTPS connections for submissions' :
+      mode === 'node' ? 'Node default' : 'up to 128 HTTP/1.1 connections',
+    faultInjection: mode === 'node' ? 'server closes socket after commit' : 'client discards a committed HTTP response'
   },
   scenarios
 };
@@ -46,19 +86,32 @@ async function when(time) {
   if (remaining > 0) await delay(Math.ceil(remaining));
 }
 
-async function openExam(origin, count) {
+async function openExam(origin, events) {
   async function get(path) {
-    count();
-    const response = await fetch(origin + path, { signal: AbortSignal.timeout(10000) });
-    if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
-    return response;
+    for (let attempt = 0; ; attempt++) {
+      events.openRequests++;
+      try {
+        const response = await transport(origin + path, {
+          headers: { 'User-Agent': 'SoDiTEC-LoadTest/1.0' }, signal: AbortSignal.timeout(10000)
+        });
+        if (!response.ok) {
+          await response.arrayBuffer();
+          const failure = new Error(`${path}: HTTP ${response.status} ${response.headers.get('cf-mitigated') ?? ''}`.trim());
+          failure.status = response.status;
+          throw failure;
+        }
+        return Buffer.from(await response.arrayBuffer());
+      } catch (error) {
+        if (mode === 'node' || attempt === 2 || (error.status && error.status !== 429 && error.status < 500)) throw error;
+        events.openRetries++;
+        await delay(200 * (attempt + 1));
+      }
+    }
   }
-  await (await get('/')).arrayBuffer();
-  const moduleGraph = Promise.all(['/styles.css', '/app.js'].map(async (path) =>
-    (await get(path)).arrayBuffer()));
-  await moduleGraph;
-  await (await get('/session.js')).arrayBuffer();
-  return (await get('/exam.json')).json();
+  await get('/');
+  await Promise.all(['/styles.css', '/app.js'].map(get));
+  await get('/session.js');
+  return JSON.parse((await get('/exam.json')).toString('utf8'));
 }
 
 function work(exam, number) {
@@ -92,11 +145,25 @@ async function submitSession(context, session, events) {
   session.errors = [];
   const outcome = await submitWithRetry(async (attempt) => {
     events.posts.push(performance.now());
-    const response = await send(context.origin, payload, attempt === 0 ? drop : undefined);
-    return { ok: response.ok, status: response.status, result: await response.json().catch(() => null) };
+    const droppedId = attempt === 0 ? drop : undefined;
+    const response = await send(context.origin, payload,
+      context.dropAtClient ? undefined : droppedId, context.loadToken, submitTransport);
+    const timing = response.headers.get('X-SoDiTEC-Measure');
+    if (timing) {
+      const measurement = JSON.parse(timing);
+      events.d1.set(measurement.id ?? events.posts.length + ':' + payload.studentCode, measurement);
+    }
+    const result = await response.json().catch(() => null);
+    if (context.dropAtClient && droppedId && response.ok && result?.receipt) {
+      context.dropped.set(droppedId, result);
+      throw new TypeError('Response intentionally dropped after commit');
+    }
+    return { ok: response.ok, status: response.status, result };
   }, (failure, attempt) => {
-    session.errors.push(attempt === 0 && drop && failure?.name === 'TypeError' ?
-      'response intentionally dropped' : failure?.message ?? String(failure));
+    const injected = context.dropAtClient ? failure?.message === 'Response intentionally dropped after commit' :
+      attempt === 0 && drop && failure?.name === 'TypeError';
+    session.errors.push(injected ? 'response intentionally dropped' :
+      failure?.cause?.code ?? failure?.message ?? String(failure));
   });
   if (outcome?.ok) {
     session.confirmation = outcome.result;
@@ -168,32 +235,45 @@ function audit(rows, csv, sessions, dropped) {
 }
 
 async function measure(size, scenario) {
-  const context = await fixture();
-  const events = { openRequests: 0, posts: [] };
+  const context = mode === 'node' ? await fixture() :
+    mode === 'cloudflare' ? await (await import('./cloudflare-fixture.js')).cloudflareFixture() :
+      await (await import('./workerd-fixture.js')).workerdFixture(mode === 'workerd-direct');
+  if (context.edge) Object.assign(report.environment, { edge: context.edge, origin: context.origin });
+  const events = { openRequests: 0, openRetries: 0, warmupRequests: 0, posts: [], d1: new Map() };
   const openErrors = [];
   try {
-    const openingWindowMs = size * 5;
+    const openingWindowMs = size * (mode === 'cloudflare' ? 25 : mode.startsWith('workerd') ? 20 : 5);
     const submitWindowMs = scenario === 'spike' ? 60000 : Math.round(size * (scenario === 'spread' ? 48 : 11.6));
     const start = performance.now() + 250;
     const opens = await Promise.all(Array.from({ length: size }, async (_, index) => {
       await when(start + index * openingWindowMs / size);
       const opened = performance.now();
       try {
-        const session = work(await openExam(context.origin, () => { events.openRequests++; }), index + 1);
+        const session = work(await openExam(context.origin, events), index + 1);
         session.openLatency = performance.now() - opened;
         return session;
       } catch (error) {
-        openErrors.push(error.message);
+        openErrors.push(typeof error.cause?.code === 'string' ? error.cause.code : error.message);
         return null;
       }
     }));
     const active = opens.filter(Boolean);
     const activeAt = performance.now();
-    console.log(JSON.stringify({ scenario, size, active: active.length, activeAt: instant(activeAt) }));
+    console.log(JSON.stringify({ scenario, size, active: active.length, activeAt: instant(activeAt),
+      openErrorExamples: [...new Set(openErrors)].slice(0, 6) }));
 
-    const begin = activeAt + 1000;
+    if (mode === 'cloudflare' && active.length === size) {
+      await Promise.all(Array.from({ length: 80 }, async () => {
+        events.warmupRequests++;
+        const response = await submitTransport(context.origin + '/exam.json', {
+          signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'SoDiTEC-LoadTest/1.0' }
+        }).catch(() => null);
+        if (response) await response.arrayBuffer();
+      }));
+    }
+    const begin = performance.now() + 1000;
     const deadline = begin + (size === 5000 && scenario !== 'spread' ? 60000 : submitWindowMs + 2000);
-    await Promise.all(active.map(async (session) => {
+    await Promise.all((active.length === size ? active : []).map(async (session) => {
       session.due = begin + submissionOffset(session.number - 1, size, scenario, submitWindowMs);
       await when(session.due);
       await submitSession(context, session, events);
@@ -201,17 +281,30 @@ async function measure(size, scenario) {
 
     const acknowledged = active.filter((session) => session.confirmation);
     const latencies = acknowledged.map((session) => session.confirmed - session.clicked);
-    const clicks = active.map((session) => session.clicked);
+    const clicks = active.filter((session) => session.clicked !== undefined).map((session) => session.clicked);
     const within2s = latencies.filter((ms) => ms <= 2000).length;
-    const allErrors = active.flatMap((session) => session.errors);
+    const allErrors = active.flatMap((session) => session.errors ?? []);
     const injected = allErrors.filter((error) => error === 'response intentionally dropped').length;
+    if (mode === 'cloudflare') {
+      const submissionMetrics = { active: active.length, attempts: events.posts.length,
+        confirmed: acknowledged.length, within2s, p95: percentile(latencies, 0.95),
+        errorExamples: [...new Set(allErrors)].slice(0, 6) };
+      console.log(JSON.stringify({ submissionMetrics }));
+      await writeFile(reportPath, JSON.stringify({ ...report, submissionMetrics }, null, 2) + '\n');
+      const { Agent, setGlobalDispatcher } = await import('undici');
+      const previous = dispatcher;
+      dispatcher = new Agent({ connections: 8 });
+      setGlobalDispatcher(dispatcher);
+      await previous.destroy();
+    }
     let csvRequests = 0;
     const exportStarted = performance.now();
-    const csv = await exportCsv(TOKEN, context.origin, () => { csvRequests++; });
+    const csv = await exportCsv(context.token ?? TOKEN, context.origin, () => { csvRequests++; });
     const csvMs = milliseconds(performance.now() - exportStarted);
-    const { rows, logicalBytes } = readDb(context.dataDir);
-    const data = audit(rows, csv, active, context.dropped);
-    await context.stop();
+    const { rows, logicalBytes } = context.readDb ? await context.readDb() : readDb(context.dataDir);
+    const data = audit(rows, csv, active.filter((session) => session.clicked !== undefined), context.dropped);
+    const d1 = [...events.d1.values()];
+    if (context.stop) await context.stop();
     const result = {
       scenario, size, openingWindowMs, submitWindowMs, active: active.length,
       activeAt: instant(activeAt),
@@ -225,13 +318,23 @@ async function measure(size, scenario) {
         clicks.filter((time) => time >= deadline - 8000 && time < deadline).length : undefined,
       openP95Ms: percentile(active.map((session) => session.openLatency), 0.95),
       submitP95Ms: percentile(latencies, 0.95), confirmed: acknowledged.length, within2s,
+      submitFromDueP95Ms: percentile(acknowledged.map((s) => s.confirmed - s.due), 0.95),
       openErrors: openErrors.length, missingConfirmation: size - acknowledged.length,
       totalPostErrors: allErrors.length, injectedErrors: injected, unexpectedPostErrors: allErrors.length - injected,
       errorExamples: [...new Set([...openErrors, ...allErrors])].slice(0, 6),
-      requests: { static: events.openRequests, post: events.posts.length, csv: csvRequests },
+      requests: { static: events.openRequests, staticRetries: events.openRetries, warmup: events.warmupRequests,
+        post: events.posts.length, csv: csvRequests },
       peakPostsPerSecond: peakPerSecond(events.posts),
-      p95ScheduleLagMs: percentile(active.map((session) => session.clicked - session.due), 0.95),
-      data, logicalDbBytes: logicalBytes, sqliteFilesBytes: await sqliteFileBytes(context.dataDir),
+      p95ScheduleLagMs: percentile(active.filter((session) => session.clicked !== undefined)
+        .map((session) => session.clicked - session.due), 0.95),
+      d1: d1.length ? {
+        calls: d1.reduce((sum, m) => sum + (m.calls ?? 1), 0),
+        maxBatchSize: Math.max(...d1.map((m) => m.size)),
+        p95CallMs: percentile(d1.map((m) => m.elapsed), 0.95),
+        rowsRead: d1[0].rowsRead === undefined ? null : d1.reduce((sum, m) => sum + m.rowsRead, 0),
+        rowsWritten: d1[0].rowsWritten === undefined ? null : d1.reduce((sum, m) => sum + m.rowsWritten, 0)
+      } : undefined,
+      data, logicalDbBytes: logicalBytes, sqliteFilesBytes: context.dataDir ? await sqliteFileBytes(context.dataDir) : null,
       csvBytes: Buffer.byteLength(csv), csvMs
     };
     result.pass = result.active === size && result.clicksBeforeDeadline === size &&
@@ -247,8 +350,9 @@ async function measure(size, scenario) {
   }
 }
 
-for (const size of (options.includes('--spike-only') ? [5000] : [300, 1000, 5000])) {
-  const cases = options.includes('--spike-only') ? ['spike'] :
+const spikeOnly = mode === 'cloudflare' || options.includes('--spike-only');
+for (const size of (spikeOnly ? [5000] : [300, 1000, 5000])) {
+  const cases = spikeOnly ? ['spike'] :
     size === 5000 ? ['spread', 'last-minute', 'spike'] : ['spread', 'last-minute'];
   for (const scenario of cases) {
     const result = await measure(size, scenario);
@@ -263,3 +367,5 @@ for (const size of (options.includes('--spike-only') ? [5000] : [300, 1000, 5000
   }
   if (process.exitCode) break;
 }
+await dispatcher?.close();
+httpAgent?.destroy();

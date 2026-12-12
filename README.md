@@ -25,10 +25,18 @@ npm run test:load
 
 Bài đo tải tạo tiến trình máy chủ và DB tạm riêng trên loopback cho từng kịch bản. Chạy theo thứ tự 300, 1.000 rồi 5.000 phiên. Mức 5.000 có thêm kịch bản 80% lượt nộp dồn trong 8 giây cuối. Dùng `npm run test:load -- --spike-only` để chạy riêng kịch bản này. Báo cáo `load-results.json` có mã commit và cờ cho biết workspace có thay đổi; chỉ định đường dẫn khác với `npm run test:load -- duong-dan.json`. Bộ test trả mã thoát khác 0 nếu các điều kiện tải, xác nhận hoặc đối soát không đạt. Xem [bảng đo thực tế](docs/results.md) và [số liệu gốc](docs/measurements.json).
 
+Để chạy cùng ca trên Workerd, cài công cụ kiểm thử rồi dùng các lệnh sau. Bài đo dựng đúng năm D1 giả lập trên loopback, cô lập schema theo lần chạy, và đối soát từng D1 qua Wrangler. Đổi `--workerd` thành `--workerd-direct` để đo đường ghi từng bài trước khi có gom lô.
+
+```bash
+npm ci
+npm run test:workerd
+npm run test:load -- --workerd --spike-only
+```
+
 ## Kiến trúc và hạn mức 0 đồng
 
 - Cloudflare Workers Static Assets trả HTML, CSS, JavaScript và đề công khai. Chọn, điền, chuyển câu và lưu nháp chạy trên thiết bị. Worker chỉ xử lý nộp bài và xuất CSV trong luồng chính. Đáp án đúng nằm trong mã Worker; trình duyệt chỉ nhận mã xác nhận.
-- Mã học sinh được phân đều vào 5 D1 theo phần dư của số thứ tự. Mỗi DB có 1.000 mã. Khóa chính là mã học sinh trong từng DB. Lệnh chèn nguyên tử lưu điểm, đáp án và mã xác nhận cùng một bản ghi. Lượt gửi lại trùng mã lượt và đáp án đọc lại xác nhận đã lưu. Lượt khác dùng cùng mã học sinh nhận lỗi xung đột.
+- Mã học sinh được phân đều vào 5 D1 theo phần dư của số thứ tự. Mỗi DB có 1.000 mã và một Durable Object để gom các lượt đến gần nhau. Mỗi giao dịch D1 chèn tối đa 96 bài rồi đọc lại các biên nhận đã lưu. Worker chỉ trả “Đã nhận bài” sau khi giao dịch hoàn tất. Khóa chính giữ đúng một bài cho mỗi mã học sinh. Lượt gửi lại trùng mã lượt và đáp án nhận đúng mã xác nhận cũ.
 - Trang quản lý dùng bí mật `ADMIN_TOKEN` và xuất từng trang 125 bài để giới hạn lượng dữ liệu cần xử lý trong mỗi lần gọi Worker. Trình duyệt ghép thành một CSV UTF-8 có BOM. Giá trị bắt đầu bằng ký tự công thức hoặc dấu nháy đơn được thêm một dấu nháy đơn để bảng tính đọc an toàn.
 
 ### Dự trù cho một ca 5.000 mã
@@ -39,13 +47,14 @@ Giả định mỗi học sinh mở đề mới một lần, 50 lượt gửi l�
 | --- | ---: | --- |
 | Tệp tĩnh | 25.000 GET cho 5 tệp mỗi học sinh; 4 GET cho trang quản lý | Miễn phí, không giới hạn số lượt |
 | Worker | 5.000 POST + 50 gửi lại + 40 trang CSV = **5.090 request** | 100.000 request/ngày, 10 ms CPU mỗi lần gọi |
+| Durable Objects | **5.050** lượt RPC, mỗi lần nộp hoặc gửi lại dùng một lượt. Dự trù dưới 200 GB-giây với 5 object cho một lượt đo vài phút. Bộ gom chỉ giữ bài chưa ghi trong bộ nhớ, D1 lưu bản chính | 100.000 request/ngày và 13.000 GB-giây/ngày |
 | Ghi bản nháp | **0** request và **0** ghi D1 | Lưu trong trình duyệt |
 | Ghi D1 | **5.000** dòng bài mới; lần gửi lại cùng lượt thực hiện chèn có điều kiện, giữ nguyên bản ghi | 100.000 dòng ghi/ngày; bảng dùng khóa chính làm cấu trúc lưu trữ, không có chỉ mục phụ |
-| Đọc D1 | 5.035 dòng từ xuất CSV kể cả phần đọc trước. Dự trù khoảng 10.200 dòng nếu tính thêm một tra cứu cho từng lần chèn và lần đọc xác nhận khi gửi lại | 5.000.000 dòng đọc/ngày |
+| Đọc D1 | 5.035 dòng từ xuất CSV kể cả phần đọc trước. Dự trù **30.000** dòng cho toàn ca, gồm chèn và đọc lại biên nhận theo lô | 5.000.000 dòng đọc/ngày |
 | Dung lượng D1 | Tầm **40 MiB tổng** dự trù với đáp án tối đa và khoảng trống cho SQLite, khoảng 8 MiB/DB. Dung lượng đối chiếu riêng với dữ liệu demo có trong bảng đo | 500 MB/DB và 5 GB tổng |
 | Số cơ sở dữ liệu | **5** | 10 DB/tài khoản |
 
-Hạn mức đối chiếu ngày 11/12/2026; các hạn mức ngày dùng chung trong tài khoản. Khi dùng hết hạn mức Free, dịch vụ từ chối yêu cầu. Các truy vấn D1 trong cùng một DB chạy tuần tự, nên hạn mức lưu lượng theo ngày chưa đủ để xác định p95. Ở cửa sổ 58 giây, mức trung bình khoảng 86 POST đầu tiên/giây, tức khoảng 17 POST/giây mỗi DB. [Workers Limits](https://developers.cloudflare.com/workers/platform/limits/) · [Static Assets Billing](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) · [D1 Pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [D1 Limits](https://developers.cloudflare.com/d1/platform/limits/).
+Hạn mức dùng chung trong tài khoản và đặt lại lúc 07:00 giờ Việt Nam. Khi dùng hết hạn mức Free, dịch vụ từ chối yêu cầu. Các truy vấn D1 trong cùng một DB chạy tuần tự. Trong ca dồn gắt 4.000 lượt/8 giây, mỗi D1 nhận trung bình khoảng 100 bài/giây; gom lô giảm số lượt gọi D1 ở thời điểm này. [Workers Limits](https://developers.cloudflare.com/workers/platform/limits/) · [Static Assets Billing](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) · [Durable Objects Pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) · [D1 Pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [D1 Limits](https://developers.cloudflare.com/d1/platform/limits/).
 
 ### Triển khai trên tài khoản Workers Free
 
@@ -60,3 +69,11 @@ npx wrangler@4.173.1 deploy
 ```
 
 4. Mở URL `workers.dev` mà Wrangler in ra. Thử nộp một mã giả, gửi lại cùng lượt và xuất CSV. Đối chiếu chỉ số hàng đọc, hàng ghi và CPU của môi trường triển khai khi đo tải để xác nhận các dự trù trên.
+
+### Đo trên Cloudflare
+
+Dùng một Worker riêng có tên bắt đầu bằng `soditec-load-`, năm DB trống có tên bắt đầu bằng tên Worker và hai secret `ADMIN_TOKEN`, `LOAD_TOKEN`. Đặt `SODITEC_MEASURE=1` trong cấu hình Worker đo để lấy số liệu từng lô. Truyền cấu hình qua `SODITEC_CLOUD_CONFIG`, hai secret qua `SODITEC_ADMIN_TOKEN` và `SODITEC_LOAD_TOKEN`, và thông tin xác thực API qua `CLOUDFLARE_API_TOKEN` trong môi trường máy đo. Bộ đo xác minh tài khoản, URL Worker và các binding với API Cloudflare trước khi chạy. Bộ đo đọc lại D1 từ API và không xóa bài.
+
+```bash
+npm run test:load -- cloudflare-results.json --cloudflare
+```

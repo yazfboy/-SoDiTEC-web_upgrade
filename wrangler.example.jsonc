@@ -1,11 +1,15 @@
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "soditec-demo",
-  "main": "src/worker.js",
+  "main": "src/cloudflare.js",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
   "preview_urls": false,
   "assets": { "directory": "./public" },
+  "durable_objects": {
+    "bindings": [{ "name": "SUBMISSION_BATCHER", "class_name": "SubmissionBatcher" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SubmissionBatcher"] }],
   "d1_databases": [
     { "binding": "DB0", "database_name": "soditec-0", "database_id": "00000000-0000-0000-0000-000000000000" },
     { "binding": "DB1", "database_name": "soditec-1", "database_id": "00000000-0000-0000-0000-000000000001" },

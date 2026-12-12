@@ -3,10 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node local/server.js",
     "test": "node --test test/flow.test.js",
-    "test:load": "node test/load.js"
+    "test:load": "node test/load.js",
+    "test:workerd": "node --test test/workerd.test.js"
+  },
+  "devDependencies": {
+    "undici": "8.13.1",
+    "wrangler": "4.173.1"
   }
 }

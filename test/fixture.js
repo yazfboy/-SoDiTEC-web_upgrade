@@ -47,12 +47,14 @@ export async function fixture() {
   }
 }
 
-export function send(origin, payload, dropId) {
-  return fetch(`${origin}/api/submit`, {
+export function send(origin, payload, dropId, loadToken, transport = fetch) {
+  return transport(`${origin}/api/submit`, {
     method: 'POST',
     body: JSON.stringify(payload),
     headers: {
       'Content-Type': 'application/json',
+      'User-Agent': 'SoDiTEC-LoadTest/1.0',
+      ...(loadToken ? { Authorization: `Bearer ${loadToken}` } : {}),
       ...(dropId ? { 'X-SoDiTEC-Test-Drop': dropId } : {})
     },
     signal: AbortSignal.timeout(10000)
