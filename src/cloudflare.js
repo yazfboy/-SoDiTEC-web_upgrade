@@ -33,32 +33,37 @@ export class SubmissionBatcher extends DurableObject {
   }
 
   async #drain(shard) {
-    const db = this.env[`DB${shard}`];
-    await new Promise((resolve) => setTimeout(resolve, WAIT_MS));
-    while (this.#pending.length) {
-      const pending = this.#pending.splice(0, BATCH_SIZE);
-      try {
-        const values = pending.map(({ submission }) => submission);
-        const started = Date.now();
-        const write = await db.prepare(INSERT).bind(JSON.stringify(values)).all();
-        const rows = new Map(write.results.map((row) => [row.student_code, row]));
-        const existing = [...new Set(values.map(([code]) => code).filter((code) => !rows.has(code)))];
-        // D1 returns newly committed rows directly. Read older rows only for conflicts.
-        const read = existing.length ? await db.prepare(RECEIPTS).bind(JSON.stringify(existing)).all() : null;
-        for (const row of read?.results ?? []) rows.set(row.student_code, row);
-        const timing = this.env.SODITEC_MEASURE === '1' ? {
-          id: crypto.randomUUID(), size: pending.length, elapsed: Date.now() - started,
-          calls: read ? 2 : 1,
-          rowsRead: write.meta.rows_read + (read?.meta.rows_read ?? 0),
-          rowsWritten: write.meta.rows_written
-        } : undefined;
-        for (const { submission: [code], resolve } of pending) {
-          resolve({ row: rows.get(code), timing });
+    try {
+      const db = this.env[`DB${shard}`];
+      await new Promise((resolve) => setTimeout(resolve, WAIT_MS));
+      while (this.#pending.length) {
+        const pending = this.#pending.splice(0, BATCH_SIZE);
+        try {
+          const values = pending.map(({ submission }) => submission);
+          const started = Date.now();
+          const write = await db.prepare(INSERT).bind(JSON.stringify(values)).all();
+          const rows = new Map(write.results.map((row) => [row.student_code, row]));
+          const existing = [...new Set(values.map(([code]) => code).filter((code) => !rows.has(code)))];
+          // D1 returns newly committed rows directly. Read older rows only for conflicts.
+          const read = existing.length ? await db.prepare(RECEIPTS).bind(JSON.stringify(existing)).all() : null;
+          for (const row of read?.results ?? []) rows.set(row.student_code, row);
+          const timing = this.env.SODITEC_MEASURE === '1' ? {
+            id: crypto.randomUUID(), size: pending.length, elapsed: Date.now() - started,
+            calls: read ? 2 : 1,
+            rowsRead: write.meta.rows_read + (read?.meta.rows_read ?? 0),
+            rowsWritten: write.meta.rows_written
+          } : undefined;
+          for (const { submission: [code], resolve } of pending) {
+            resolve({ row: rows.get(code), timing });
+          }
+        } catch (error) {
+          for (const { reject } of pending) reject(error);
         }
-      } catch (error) {
-        for (const { reject } of pending) reject(error);
       }
+    } catch (error) {
+      for (const { reject } of this.#pending.splice(0)) reject(error);
+    } finally {
+      this.#running = false;
     }
-    this.#running = false;
   }
 }

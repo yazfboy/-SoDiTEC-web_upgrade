@@ -48,7 +48,8 @@ const scenarios = [];
 let source = null;
 try {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  source = { commit: git('rev-parse', 'HEAD'), workingTreeChanged: Boolean(git('status', '--porcelain')) };
+  source = { commit: git('rev-parse', 'HEAD'),
+    workingTreeChanged: Boolean(git('status', '--porcelain', '--untracked-files=no')) };
 } catch {
   // A source archive can run the tests without Git metadata.
 }
@@ -350,6 +351,12 @@ async function measure(size, scenario) {
       injected === Math.floor(size / 100) && data.recoveredDrops === injected && data.faultTestFailures === 0 &&
       ['lost', 'csvMissing', 'unexpected', 'dbDuplicates', 'csvDuplicates', 'receiptDuplicates', 'mismatches']
         .every((metric) => data[metric] === 0);
+    if (context.captureEvidence) {
+      const evidence = await context.captureEvidence(result.firstClickAt, new Date().toISOString(), events.posts.length);
+      report.cloudflareEvidence = evidence;
+      result.pass = result.pass && evidence.after?.subscriptionCount === 0 &&
+        evidence.after?.deployment.id === evidence.before.deployment.id;
+    }
     return result;
   } finally {
     await context.dispose();

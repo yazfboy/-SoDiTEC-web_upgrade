@@ -83,7 +83,8 @@ async function submit(request, env) {
     if (env.SODITEC_MEASURE === '1') timing = { size: 1, elapsed: Date.now() - started, calls: inserted ? 1 : 2 };
   }
 
-  if (row?.attempt_id === body.attemptId && row.answers_json === answersJson) {
+  if (!row) throw new Error('D1 chưa trả về bản ghi để xác nhận.');
+  if (row.attempt_id === body.attemptId && row.answers_json === answersJson) {
     const response = json({ receipt: row.receipt, submittedAt: row.submitted_at });
     if (timing) response.headers.set('X-SoDiTEC-Measure',
       JSON.stringify({ ...timing, workerMs: Date.now() - received }));

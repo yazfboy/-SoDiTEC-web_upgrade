@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createDraft, setAnswer, submission, submitWithRetry } from '../public/session.js';
 import { exportCsv } from '../public/export.js';
 import { fixture, parseExport, readDb, send, TOKEN } from './fixture.js';
+import exam from '../public/exam.json' with { type: 'json' };
+import worker from '../src/worker.js';
 
 test('đề tĩnh, kiểm tra đầu vào, mất phản hồi sau khi lưu, gửi lại và xuất CSV', async (t) => {
   const context = await fixture();
@@ -77,4 +79,24 @@ test('CSV báo lỗi nếu mất thông tin phân trang', async (t) => {
     headers: { 'X-Page-Rows': '0', 'X-Next-After': '' }
   }));
   await assert.rejects(exportCsv(TOKEN), /thiếu dữ liệu phân trang/);
+});
+
+test('thiếu biên nhận trả 503 và lần gửi lại nhận bản ghi đã lưu', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { examId, studentCode, attemptId, answers } = submission(createDraft(exam, 'SDT-00001'));
+  const row = { attempt_id: attemptId, answers_json: JSON.stringify(answers), receipt: crypto.randomUUID(),
+    submitted_at: new Date().toISOString() };
+  let calls = 0;
+  const env = { SUBMISSION_BATCHER: {
+    getByName: () => ({ persist: async () => ({ row: ++calls === 1 ? undefined : row }) })
+  } };
+  function request() {
+    return worker.fetch(new Request('http://127.0.0.1/api/submit', {
+      method: 'POST', body: JSON.stringify({ examId, studentCode, attemptId, answers })
+    }), env);
+  }
+  assert.equal((await request()).status, 503);
+  const confirmed = await request();
+  assert.equal(confirmed.status, 200);
+  assert.deepEqual(await confirmed.json(), { receipt: row.receipt, submittedAt: row.submitted_at });
 });
