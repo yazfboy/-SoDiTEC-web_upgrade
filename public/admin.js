@@ -9,7 +9,8 @@ form.addEventListener('submit', async (event) => {
   button.disabled = true;
   status.textContent = 'Đang tải các bài đã nộp…';
   try {
-    const csv = await exportCsv(token.value.trim());
+    let rows = 0;
+    const csv = await exportCsv(token.value.trim(), '', (count) => { rows += count; });
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
@@ -17,7 +18,7 @@ form.addEventListener('submit', async (event) => {
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 30000);
     token.value = '';
-    status.textContent = 'CSV đã sẵn sàng.';
+    status.textContent = `CSV đã sẵn sàng với ${rows} bài nộp.`;
   } catch (error) {
     status.textContent = error.message;
   } finally {

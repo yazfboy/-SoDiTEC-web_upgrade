@@ -1,4 +1,5 @@
-import { createDraft, normalizeCode, setAnswer, SHORT_LIMIT, studentNumber, submission } from './session.js';
+import { createDraft, fetchWithin, normalizeCode, setAnswer, SHORT_LIMIT, studentNumber,
+  submission, submitWithRetry, validReceipt } from './session.js';
 
 const $ = (id) => document.getElementById(id);
 const ACTIVE = 'soditec:active';
@@ -6,6 +7,7 @@ const screens = ['welcome', 'quiz', 'pending', 'receipt'];
 let exam;
 let draft;
 let sending = false;
+const unsavedAnswers = new Set();
 
 function screen(name) {
   for (const id of screens) $(id).hidden = id !== name;
@@ -15,14 +17,19 @@ function key(code) {
   return `soditec:${exam.id}:${code}`;
 }
 
+function answerKey(code, question) {
+  return key(code) + ':answer:' + question.id;
+}
+
 function save(value) {
   const draftKey = key(value.studentCode);
   localStorage.setItem(value.status === 'editing' ? draftKey : draftKey + ':submitted', JSON.stringify(value));
 }
 
-function saveEdit(value = draft) {
+function saveEdit(value = draft, question) {
   try {
-    save(value);
+    if (question) localStorage.setItem(answerKey(value.studentCode, question), value.answers[question.id]);
+    else save(value);
     $('draft-status').textContent = 'Bản nháp đã lưu trên thiết bị này.';
     return true;
   } catch {
@@ -39,23 +46,26 @@ function read(code) {
         typeof stored.attemptId === 'string' && Number.isInteger(stored.index) &&
         exam.questions[stored.index] && exam.questions.every(({ id }) => typeof stored.answers?.[id] === 'string') &&
         ['editing', 'pending', 'received'].includes(stored.status) &&
-        (stored.status !== 'received' || validReceipt(stored.confirmation))) return stored;
+        (stored.status !== 'received' || validReceipt(stored.confirmation))) {
+      if (stored.status === 'editing') {
+        for (const question of exam.questions) {
+          setAnswer(stored, question, localStorage.getItem(answerKey(code, question)) ?? stored.answers[question.id]);
+        }
+      }
+      return stored;
+    }
   } catch {
     // A corrupt value cannot be used as a draft.
   }
   return null;
 }
 
-function validReceipt(value) {
-  return typeof value?.receipt === 'string' && value.receipt.length === 36 &&
-    Number.isFinite(Date.parse(value.submittedAt));
-}
-
 async function loadExam() {
   if (exam) return;
-  const response = await fetch('/exam.json', { signal: AbortSignal.timeout(10000) });
-  if (!response.ok) throw new Error('Không mở được đề. Hãy kiểm tra kết nối rồi thử lại.');
-  exam = await response.json();
+  exam = await fetchWithin('/exam.json', {}, (response) => {
+    if (!response.ok) throw new Error('Không mở được đề.');
+    return response.json();
+  });
 }
 
 function answered() {
@@ -77,7 +87,8 @@ function progress() {
 
 function changeAnswer(question, value) {
   setAnswer(draft, question, value);
-  saveEdit();
+  if (saveEdit(draft, question)) unsavedAnswers.delete(question.id);
+  else unsavedAnswers.add(question.id);
   progress();
 }
 
@@ -117,7 +128,15 @@ function renderQuestion(focus) {
     input.maxLength = SHORT_LIMIT;
     input.autocomplete = 'off';
     input.value = draft.answers[question.id];
-    input.addEventListener('input', () => changeAnswer(question, input.value));
+    input.addEventListener('input', () => {
+      changeAnswer(question, input.value);
+      const cleaned = draft.answers[question.id];
+      if (input.value !== cleaned) {
+        const position = input.selectionStart;
+        input.value = cleaned;
+        input.setSelectionRange(position, position);
+      }
+    });
     field.append(label, input);
   }
   $('previous').disabled = draft.index === 0;
@@ -184,23 +203,34 @@ async function send() {
   sending = true;
   showPending('Đang gửi bài', 'Đang chờ xác nhận từ máy chủ.', false);
   try {
-    const response = await fetch('/api/submit', {
+    const result = await submitWithRetry(() => fetchWithin('/api/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(submission(pending)),
-      signal: AbortSignal.timeout(10000)
+      body: JSON.stringify(submission(pending))
+    }, async (response) => ({
+      ok: response.ok,
+      status: response.status,
+      result: await response.json().catch(() => null)
+    })), () => {
+      $('submit-status').textContent = 'Chưa nhận được xác nhận. Đang tự gửi lại bài…';
     });
-    const result = await response.json();
-    if (!response.ok || !validReceipt(result)) {
-      if (response.status === 409) {
-        sending = false;
-        showPending('Cần đối chiếu bài nộp', result.error, false);
-        return;
-      }
-      throw new Error(result.error);
+    sending = false;
+    if (result?.status === 400 && result.result?.code === 'INVALID_SUBMISSION') {
+      const editing = { ...pending, status: 'editing' };
+      save(editing);
+      localStorage.removeItem(key(pending.studentCode) + ':submitted');
+      draft = read(pending.studentCode) ?? editing;
+      showDraft();
+      $('draft-status').textContent = 'Máy chủ từ chối đáp án. Kiểm tra lại các câu rồi nộp lại.';
+      return;
     }
+    if (result?.status === 409) {
+      showPending('Cần đối chiếu bài nộp', result.result?.error ?? 'Mã học sinh đã có bài nộp.', false);
+      return;
+    }
+    if (!result?.ok) throw new Error('Chưa có xác nhận.');
     pending.status = 'received';
-    pending.confirmation = result;
+    pending.confirmation = result.result;
     try { save(pending); } catch { /* The persisted pending draft can recover this receipt later. */ }
     showDraft();
   } catch {
@@ -228,8 +258,12 @@ async function start(code) {
     return;
   }
   try {
-    draft = read(code) ?? createDraft(exam, code);
-    save(draft);
+    draft = read(code);
+    if (!draft) {
+      draft = createDraft(exam, code);
+      save(draft);
+    }
+    unsavedAnswers.clear();
     localStorage.setItem(ACTIVE, code);
     showDraft();
   } catch {
@@ -259,13 +293,18 @@ $('review').addEventListener('close', async () => {
   const code = draft.studentCode;
   function freeze() {
     if ($('quiz').hidden || draft.studentCode !== code) return false;
+    for (const question of exam.questions) {
+      if (!unsavedAnswers.has(question.id)) continue;
+      if (!saveEdit(draft, question)) return false;
+      unsavedAnswers.delete(question.id);
+    }
     const current = read(code);
     if (current && current.status !== 'editing') {
       draft = current;
       showDraft();
       return false;
     }
-    const pending = { ...draft, status: 'pending' };
+    const pending = { ...(current ?? draft), index: draft.index, status: 'pending' };
     if (!saveEdit(pending)) return false;
     draft = pending;
     return true;
@@ -275,10 +314,24 @@ $('review').addEventListener('close', async () => {
 });
 $('retry').addEventListener('click', send);
 window.addEventListener('storage', (event) => {
-  if (!draft || event.key !== key(draft.studentCode) + ':submitted' ||
-      ($('quiz').hidden && $('pending').hidden) || sending) return;
+  if (!draft || ($('quiz').hidden && $('pending').hidden) || sending) return;
+  const prefix = key(draft.studentCode);
+  if (event.key !== prefix + ':submitted' && !event.key?.startsWith(prefix + ':answer:')) return;
   const current = read(draft.studentCode);
-  if (!current || current.status === 'editing') return;
+  if (!current) return;
+  if (current.status === 'editing' && draft.status === 'editing') {
+    const question = exam.questions[draft.index];
+    for (const id of unsavedAnswers) current.answers[id] = draft.answers[id];
+    const changed = current.answers[question.id] !== draft.answers[question.id];
+    draft.answers = current.answers;
+    if (changed) renderQuestion(false);
+    else progress();
+    if ($('review').open) {
+      $('review').returnValue = '';
+      $('review').close();
+    }
+    return;
+  }
   draft = current;
   $('review').close();
   showDraft();

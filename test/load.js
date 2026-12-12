@@ -1,19 +1,29 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { availableParallelism, cpus, platform, release, totalmem } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { exportCsv } from '../public/export.js';
-import { createDraft, setAnswer, submission } from '../public/session.js';
+import { createDraft, setAnswer, submission, submitWithRetry } from '../public/session.js';
 import { fixture, parseExport, readDb, send, sqliteFileBytes, TOKEN } from './fixture.js';
 
-const reportPath = process.argv[2] ?? 'load-results.json';
+const options = process.argv.slice(2);
+const reportPath = options.find((arg) => !arg.startsWith('--')) ?? 'load-results.json';
 const scenarios = [];
+let source = null;
+try {
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  source = { commit: git('rev-parse', 'HEAD'), workingTreeChanged: Boolean(git('status', '--porcelain')) };
+} catch {
+  // A source archive can run the tests without Git metadata.
+}
 const report = {
   startedAt: new Date().toISOString(),
+  source,
   environment: {
     host: platform(), release: release(), cpu: cpus()[0].model, threads: availableParallelism(),
     ramGiB: Math.round(totalmem() / 2 ** 30), node: process.version,
-    server: 'loopback; separate Node.js process; five SQLite files, WAL, synchronous FULL'
+    server: 'loopback; separate Node.js process; five SQLite files, WAL, synchronous FULL, 12 ms write batches'
   },
   scenarios
 };
@@ -80,28 +90,27 @@ async function submitSession(context, session, events) {
   const drop = session.number % 100 === 0 ? session.draft.studentCode : undefined;
   session.drop = Boolean(drop);
   session.errors = [];
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      events.posts.push(performance.now());
-      const response = await send(context.origin, payload, attempt === 0 ? drop : undefined);
-      if (!response.ok) {
-        session.errors.push(`HTTP ${response.status}`);
-        await response.arrayBuffer();
-        if (response.status < 500) break;
-      } else {
-        const result = await response.json();
-        assert.equal(typeof result.receipt, 'string');
-        assert.ok(Number.isFinite(Date.parse(result.submittedAt)));
-        session.confirmation = result;
-        session.confirmed = performance.now();
-        break;
-      }
-    } catch (error) {
-      session.errors.push(attempt === 0 && drop && error.name === 'TypeError' ?
-        'response intentionally dropped' : error.message);
-    }
-    if (attempt < 2) await delay(150 + 150 * attempt);
+  const outcome = await submitWithRetry(async (attempt) => {
+    events.posts.push(performance.now());
+    const response = await send(context.origin, payload, attempt === 0 ? drop : undefined);
+    return { ok: response.ok, status: response.status, result: await response.json().catch(() => null) };
+  }, (failure, attempt) => {
+    session.errors.push(attempt === 0 && drop && failure?.name === 'TypeError' ?
+      'response intentionally dropped' : failure?.message ?? String(failure));
+  });
+  if (outcome?.ok) {
+    session.confirmation = outcome.result;
+    session.confirmed = performance.now();
+  } else if (outcome) {
+    session.errors.push(`HTTP ${outcome.status}`);
   }
+}
+
+function submissionOffset(index, size, scenario, windowMs) {
+  if (scenario !== 'spike') return index * windowMs / size;
+  // Twenty percent over the first 52 seconds, then eighty percent in the last 8 seconds.
+  const early = size / 5;
+  return index < early ? index * 52000 / early : 52000 + (index - early) * 7900 / (size - early);
 }
 
 function peakPerSecond(timestamps) {
@@ -164,7 +173,7 @@ async function measure(size, scenario) {
   const openErrors = [];
   try {
     const openingWindowMs = size * 5;
-    const submitWindowMs = Math.round(size * (scenario === 'spread' ? 48 : 11.6));
+    const submitWindowMs = scenario === 'spike' ? 60000 : Math.round(size * (scenario === 'spread' ? 48 : 11.6));
     const start = performance.now() + 250;
     const opens = await Promise.all(Array.from({ length: size }, async (_, index) => {
       await when(start + index * openingWindowMs / size);
@@ -183,9 +192,9 @@ async function measure(size, scenario) {
     console.log(JSON.stringify({ scenario, size, active: active.length, activeAt: instant(activeAt) }));
 
     const begin = activeAt + 1000;
-    const deadline = begin + (scenario === 'last-minute' && size === 5000 ? 60000 : submitWindowMs + 2000);
+    const deadline = begin + (size === 5000 && scenario !== 'spread' ? 60000 : submitWindowMs + 2000);
     await Promise.all(active.map(async (session) => {
-      session.due = begin + (session.number - 1) * submitWindowMs / size;
+      session.due = begin + submissionOffset(session.number - 1, size, scenario, submitWindowMs);
       await when(session.due);
       await submitSession(context, session, events);
     }));
@@ -210,6 +219,10 @@ async function measure(size, scenario) {
       lastClickAt: clicks.length ? instant(Math.max(...clicks)) : null,
       clickSpanMs: clicks.length ? milliseconds(Math.max(...clicks) - Math.min(...clicks)) : null,
       clicksBeforeDeadline: clicks.filter((time) => time < deadline).length,
+      scheduledInFinal8s: scenario === 'spike' ?
+        active.filter((session) => session.due >= deadline - 8000).length : undefined,
+      clicksInFinal8s: scenario === 'spike' ?
+        clicks.filter((time) => time >= deadline - 8000 && time < deadline).length : undefined,
       openP95Ms: percentile(active.map((session) => session.openLatency), 0.95),
       submitP95Ms: percentile(latencies, 0.95), confirmed: acknowledged.length, within2s,
       openErrors: openErrors.length, missingConfirmation: size - acknowledged.length,
@@ -222,6 +235,7 @@ async function measure(size, scenario) {
       csvBytes: Buffer.byteLength(csv), csvMs
     };
     result.pass = result.active === size && result.clicksBeforeDeadline === size &&
+      (scenario !== 'spike' || result.clicksInFinal8s >= size * 0.8) &&
       result.within2s >= Math.ceil(size * 0.95) && result.missingConfirmation === 0 &&
       result.unexpectedPostErrors === 0 && data.db === size && data.csv === size &&
       injected === Math.floor(size / 100) && data.recoveredDrops === injected &&
@@ -233,8 +247,10 @@ async function measure(size, scenario) {
   }
 }
 
-for (const size of [300, 1000, 5000]) {
-  for (const scenario of ['spread', 'last-minute']) {
+for (const size of (options.includes('--spike-only') ? [5000] : [300, 1000, 5000])) {
+  const cases = options.includes('--spike-only') ? ['spike'] :
+    size === 5000 ? ['spread', 'last-minute', 'spike'] : ['spread', 'last-minute'];
+  for (const scenario of cases) {
     const result = await measure(size, scenario);
     scenarios.push(result);
     report.updatedAt = new Date().toISOString();

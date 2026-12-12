@@ -47,7 +47,7 @@ async function submit(request, env) {
   if (body?.examId !== exam.id || !number || typeof body.attemptId !== 'string' ||
       !UUID.test(body.attemptId) || !body.answers || typeof body.answers !== 'object' ||
       Object.keys(body.answers).length !== exam.questions.length) {
-    return json({ error: 'Thông tin lượt làm bài không hợp lệ.' }, 400);
+    return json({ code: 'INVALID_SUBMISSION', error: 'Thông tin lượt làm bài không hợp lệ.' }, 400);
   }
 
   const answers = {};
@@ -57,7 +57,7 @@ async function submit(request, env) {
     if (typeof answer !== 'string' || answer.length > SHORT_LIMIT || /[\u0000-\u001f\u007f]/.test(answer) ||
         (question.kind === 'choice' && answer !== '' &&
           !question.options.some((_, index) => answer === String.fromCharCode(65 + index)))) {
-      return json({ error: 'Có câu trả lời không hợp lệ.' }, 400);
+      return json({ code: 'INVALID_SUBMISSION', error: 'Có câu trả lời không hợp lệ.' }, 400);
     }
     answers[question.id] = answer;
     const graded = question.kind === 'short' ? answer.normalize('NFC').trim().toLowerCase() : answer;
@@ -130,6 +130,7 @@ async function exportPage(request, env, url) {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
       'Cache-Control': 'no-store',
+      'X-Page-Rows': String(rows.length),
       'X-Next-After': results.length > EXPORT_SIZE ? rows.at(-1).student_code : '',
       'X-Next-Shard': results.length <= EXPORT_SIZE && Number(shard) + 1 < SHARD_COUNT ?
         String(Number(shard) + 1) : ''

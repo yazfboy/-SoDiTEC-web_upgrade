@@ -1,6 +1,6 @@
 # Phòng thi SoDiTEC
 
-Demo làm bài tiếng Việt cho CLB SoDiTEC. Đề mẫu có 5 câu, gồm 3 câu trắc nghiệm và 2 câu điền ngắn. Dùng dải mã học sinh giả `SDT-00001` đến `SDT-05000`, mỗi mã có một bài nộp. Các mã công khai phục vụ thử nghiệm; chỉ nhập dữ liệu giả.
+Demo làm bài tiếng Việt cho CLB SoDiTEC. Đề mẫu có 5 câu, gồm 3 câu trắc nghiệm và 2 câu điền ngắn. Dùng dải mã học sinh giả `SDT-00001` đến `SDT-05000`, mỗi mã có một bài nộp. Mã học sinh và đáp án mẫu đều công khai trong repo. Một ca thi thật cần bộ đề riêng, mã dự thi bí mật và giờ thi do máy chủ kiểm soát.
 
 ## Chạy demo
 
@@ -12,9 +12,9 @@ npm start
 
 1. Mở [phòng thi local](http://127.0.0.1:8787/), nhập `SDT-00001`, chọn đáp án, chuyển câu và tải lại trang để kiểm tra bản nháp. Khi nộp, lưu mã xác nhận trên màn hình.
 2. Mở [quản lý bài nộp](http://127.0.0.1:8787/admin.html), dùng mã quản lý local mặc định `soditec-local` rồi tải CSV. Có thể đặt biến môi trường `ADMIN_TOKEN` để đổi mã local.
-3. Chọn mã học sinh khác để làm lại demo sau khi một mã đã nộp. Dữ liệu local mặc định nằm trong `.data/`. Đặt biến môi trường `SODITEC_DATA_DIR` trỏ tới một thư mục mới nếu muốn một ca thử sạch.
+3. Chọn mã học sinh khác để làm lại demo sau khi một mã đã nộp. Để mở ca mới, dùng thư mục `SODITEC_DATA_DIR` mới (hoặc bộ D1 mới khi triển khai), đổi `id` trong `public/exam.json` rồi khởi động hoặc triển khai lại. Mã đề mới giúp trình duyệt mở bản nháp mới trên thiết bị đã dùng ở ca trước.
 
-Bản nháp được lưu trên trình duyệt theo đề và mã học sinh. Sau khi xác nhận nộp, trình duyệt giữ một bản đáp án đã khóa. Nếu mất kết nối hoặc tải lại trước khi nhận phản hồi, dùng **Gửi lại bài** để gửi đúng nội dung và mã lượt ban đầu. Sau khi lưu thành công, máy chủ trả mã xác nhận và thời gian nộp. Bản CSV gồm mã học sinh, mã lượt, thời gian nộp UTC, mã xác nhận, từng câu trả lời và điểm. Xuất CSV sau khi kết thúc ca để có đủ bài ở tất cả các trang dữ liệu.
+Bản nháp được lưu theo từng câu, theo mã đề và mã học sinh. Hai tab cùng mã dùng chung đáp án đã lưu. Khi học sinh xác nhận nộp, trình duyệt khóa một bản đáp án. Với lỗi mạng, HTTP 429 hoặc 5xx, ứng dụng thử lại tối đa hai lần với thời gian chờ tăng dần. Nút **Gửi lại bài** vẫn dùng được nếu chưa có xác nhận hoặc nếu tải lại trang giữa chừng. Sau khi lưu thành công, máy chủ trả mã xác nhận và thời gian nộp. Bản CSV gồm mã học sinh, mã lượt, thời gian nộp UTC, mã xác nhận, từng câu trả lời và điểm. Xuất CSV sau khi kết thúc ca để có đủ bài ở tất cả các trang dữ liệu.
 
 ## Kiểm thử lại
 
@@ -23,7 +23,7 @@ npm test
 npm run test:load
 ```
 
-Bài đo tải tạo tiến trình máy chủ và DB tạm riêng trên loopback cho từng kịch bản. Chạy theo thứ tự 300, 1.000 rồi 5.000 phiên, mỗi mức có lượt nộp rải rác và lượt nộp dồn. Báo cáo tạo ở `load-results.json`; chỉ định đường dẫn khác với `npm run test:load -- duong-dan.json`. Bộ test trả mã thoát khác 0 nếu các điều kiện tải, xác nhận hoặc đối soát không đạt. Xem [bảng đo thực tế](docs/results.md) và [số liệu gốc](docs/measurements.json).
+Bài đo tải tạo tiến trình máy chủ và DB tạm riêng trên loopback cho từng kịch bản. Chạy theo thứ tự 300, 1.000 rồi 5.000 phiên. Mức 5.000 có thêm kịch bản 80% lượt nộp dồn trong 8 giây cuối. Dùng `npm run test:load -- --spike-only` để chạy riêng kịch bản này. Báo cáo `load-results.json` có mã commit và cờ cho biết workspace có thay đổi; chỉ định đường dẫn khác với `npm run test:load -- duong-dan.json`. Bộ test trả mã thoát khác 0 nếu các điều kiện tải, xác nhận hoặc đối soát không đạt. Xem [bảng đo thực tế](docs/results.md) và [số liệu gốc](docs/measurements.json).
 
 ## Kiến trúc và hạn mức 0 đồng
 

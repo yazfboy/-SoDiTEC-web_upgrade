@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDraft, setAnswer, submission } from '../public/session.js';
+import { createDraft, setAnswer, submission, submitWithRetry } from '../public/session.js';
 import { exportCsv } from '../public/export.js';
 import { fixture, parseExport, readDb, send, TOKEN } from './fixture.js';
 
@@ -19,13 +19,16 @@ test('đề tĩnh, kiểm tra đầu vào, mất phản hồi sau khi lưu, gử
   const draft = createDraft(exam, 'SDT-00001');
   setAnswer(draft, exam.questions[0], 'C');
   setAnswer(draft, exam.questions[0], 'B');
-  setAnswer(draft, exam.questions[1], ' BiT ');
+  setAnswer(draft, exam.questions[1], ' BiT\t');
+  assert.equal(draft.answers.q2, ' BiT ');
   setAnswer(draft, exam.questions[2], 'D');
   setAnswer(draft, exam.questions[3], '=1+1,"thử"');
   setAnswer(draft, exam.questions[4], 'A');
   const payload = submission(draft);
   assert.equal((await send(origin, { ...payload, studentCode: 'SDT-05001' })).status, 400);
-  assert.equal((await send(origin, { ...payload, answers: { ...payload.answers, q1: 'Z' } })).status, 400);
+  const invalid = await send(origin, { ...payload, answers: { ...payload.answers, q2: 'bit\t' } });
+  assert.equal(invalid.status, 400);
+  assert.equal((await invalid.json()).code, 'INVALID_SUBMISSION');
   assert.equal(readDb(dataDir).rows.length, 0);
 
   await assert.rejects(send(origin, payload, 'flow'), { name: 'TypeError' });
@@ -47,4 +50,31 @@ test('đề tĩnh, kiểm tra đầu vào, mất phản hồi sau khi lưu, gử
     'q1', 'q2', 'q3', 'q4', 'q5', 'diem', 'diem_toi_da']);
   assert.deepEqual(data, [payload.studentCode, payload.attemptId, first.submitted_at,
     first.receipt, 'B', ' BiT ', 'D', "'=1+1,\"thử\"", 'A', '4', '5']);
+});
+
+test('thử lại 429 và 503 nhưng trả 400 do ứng dụng để người dùng sửa', async () => {
+  const receipt = { receipt: crypto.randomUUID(), submittedAt: new Date().toISOString() };
+  const responses = [
+    { ok: false, status: 429 },
+    { ok: false, status: 503 },
+    { ok: true, status: 200, result: receipt }
+  ];
+  const failures = [];
+  const confirmed = await submitWithRetry((attempt) => responses[attempt],
+    (failure) => failures.push(failure), () => 0);
+  assert.deepEqual(confirmed.result, receipt);
+  assert.deepEqual(failures, ['HTTP 429', 'HTTP 503']);
+
+  const invalid = { ok: false, status: 400, result: { code: 'INVALID_SUBMISSION' } };
+  assert.equal(await submitWithRetry((attempt) => {
+    assert.equal(attempt, 0);
+    return invalid;
+  }), invalid);
+});
+
+test('CSV báo lỗi nếu mất thông tin phân trang', async (t) => {
+  t.mock.method(globalThis, 'fetch', () => new Response('"csv"\r\n', {
+    headers: { 'X-Page-Rows': '0', 'X-Next-After': '' }
+  }));
+  await assert.rejects(exportCsv(TOKEN), /thiếu dữ liệu phân trang/);
 });

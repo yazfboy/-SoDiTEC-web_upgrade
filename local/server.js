@@ -24,6 +24,29 @@ const assets = new Map(await Promise.all([
 
 function localBinding(database) {
   const statements = new Map();
+  let writes = [];
+
+  function flush() {
+    const batch = writes;
+    writes = [];
+    try {
+      database.exec('BEGIN IMMEDIATE');
+      const results = batch.map(({ statement, values }) => statement.get(...values) ?? null);
+      database.exec('COMMIT');
+      batch.forEach(({ resolve }, index) => resolve(results[index]));
+    } catch (error) {
+      if (database.isTransaction) database.exec('ROLLBACK');
+      for (const { reject } of batch) reject(error);
+    }
+  }
+
+  function enqueue(statement, values) {
+    return new Promise((resolve, reject) => {
+      if (!writes.length) setTimeout(flush, 12);
+      writes.push({ statement, values, resolve, reject });
+    });
+  }
+
   return {
     prepare(sql) {
       if (!statements.has(sql)) statements.set(sql, database.prepare(sql));
@@ -31,7 +54,8 @@ function localBinding(database) {
       return {
         bind(...values) {
           return {
-            first: () => statement.get(...values) ?? null,
+            first: () => sql.startsWith('INSERT ') ?
+              enqueue(statement, values) : statement.get(...values) ?? null,
             all: () => ({ results: statement.all(...values) })
           };
         }
@@ -96,7 +120,6 @@ async function main() {
       for (const database of databases) database.close();
       if (testProcess) process.disconnect();
     });
-    server.closeAllConnections();
   }
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
