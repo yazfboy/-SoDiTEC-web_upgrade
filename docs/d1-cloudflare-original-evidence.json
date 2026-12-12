@@ -1,0 +1,45 @@
+{
+  "capturedAt": "2026-12-12T10:33:44.0310495Z",
+  "window": {
+    "start": "2026-12-12T02:12:27.477Z",
+    "end": "2026-12-12T02:13:34.240Z"
+  },
+  "script": "soditec-load-20261212",
+  "deployment": {
+    "id": "58ef4281-94a6-4100-898d-306cea0f5faa",
+    "created_on": "2026-12-12T02:10:04.137401Z",
+    "versions": [
+      {
+        "version_id": "56864c30-3867-46d8-9ca0-43c93035f005",
+        "percentage": 100
+      }
+    ]
+  },
+  "analytics": {
+    "aggregate": [
+      {
+        "quantiles": {
+          "cpuTimeP50": 877,
+          "cpuTimeP99": 3336
+        },
+        "sum": {
+          "errors": 0,
+          "requests": 5081,
+          "subrequests": 5066
+        }
+      }
+    ],
+    "outcomes": [
+      {
+        "dimensions": {
+          "status": "success"
+        },
+        "sum": {
+          "errors": 0,
+          "requests": 5081
+        }
+      }
+    ]
+  },
+  "subscriptionsAtEvidenceCapture": []
+}

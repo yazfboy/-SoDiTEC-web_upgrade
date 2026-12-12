@@ -96,7 +96,7 @@ export async function cloudflareFixture() {
     };
   }
   async function captureEvidence(start, end, posts) {
-    const evidence = { before, after: null, window: { start, end }, analytics: null, errors: [] };
+    const evidence = { before, after: null, window: { start, end }, analytics: null, analyticsStatus: 'unavailable', errors: [] };
     try {
       const [subscriptions, deployment] = await Promise.all([api('/subscriptions'), currentDeployment()]);
       if (!Array.isArray(subscriptions)) throw new Error('Không đọc được danh sách subscription.');
@@ -106,17 +106,21 @@ export async function cloudflareFixture() {
     }
     if (!start) return evidence;
     try {
-      // The adaptive dataset may lag behind the benchmark. Keep the API values and capture time.
+      // Query a short tail on this dedicated Worker so delayed Analytics buckets are included.
       for (let attempt = 0; attempt < 5; attempt++) {
+        const analyticsEnd = new Date(Math.min(Date.now(), Date.parse(end) + 90000)).toISOString();
         const response = await fetch('https://api.cloudflare.com/client/v4/graphql', {
           method: 'POST', headers: apiHeaders, signal: AbortSignal.timeout(12000),
-          body: JSON.stringify({ query: ANALYTICS, variables: { account: config.account_id, script: config.name, start, end } })
+          body: JSON.stringify({ query: ANALYTICS, variables: {
+            account: config.account_id, script: config.name, start, end: analyticsEnd
+          } })
         });
         const result = await response.json();
         const data = result.data?.viewer?.accounts?.[0];
         if (!response.ok || result.errors?.length || !data) throw new Error(`Workers Analytics chưa có dữ liệu (HTTP ${response.status}).`);
-        evidence.analytics = { capturedAt: new Date().toISOString(), ...data };
-        if ((data.aggregate?.[0]?.sum?.requests ?? 0) >= posts * 0.9 || attempt === 4) break;
+        evidence.analytics = { capturedAt: new Date().toISOString(), window: { start, end: analyticsEnd }, ...data };
+        evidence.analyticsStatus = (data.aggregate?.[0]?.sum?.requests ?? 0) >= posts * 0.9 ? 'available' : 'partial';
+        if (evidence.analyticsStatus === 'available' || attempt === 4) break;
         await delay(15000);
       }
     } catch (error) {

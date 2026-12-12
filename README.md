@@ -74,7 +74,7 @@ npx wrangler@4.173.1 deploy
 
 Dùng một Worker riêng có tên bắt đầu bằng `soditec-load-`, năm DB trống có tên bắt đầu bằng tên Worker và hai secret `ADMIN_TOKEN`, `LOAD_TOKEN`. Đặt `SODITEC_MEASURE=1` trong cấu hình Worker đo để lấy số liệu từng lô. Truyền cấu hình qua `SODITEC_CLOUD_CONFIG`, hai secret qua `SODITEC_ADMIN_TOKEN` và `SODITEC_LOAD_TOKEN`, và thông tin xác thực API qua `CLOUDFLARE_API_TOKEN` trong môi trường máy đo. Bộ đo xác minh tài khoản, URL Worker và các binding với API Cloudflare trước khi chạy, rồi đọc lại D1 để đối soát.
 
-JSON báo cáo lưu phiên bản Worker phục vụ 100% lưu lượng và trạng thái subscription trước và sau ca. Khi có quyền đọc Workers Analytics, báo cáo lưu cả dữ liệu tổng hợp và CPU p99 của cửa sổ đo. `workingTreeChanged` cho biết tệp do Git theo dõi có thay đổi lúc bắt đầu đo.
+JSON báo cáo lưu phiên bản Worker phục vụ 100% lưu lượng và trạng thái subscription trước và sau ca. Khi có quyền đọc Workers Analytics, báo cáo lưu cả dữ liệu tổng hợp, CPU p99 và trạng thái mẫu. `analyticsStatus: partial` cho biết số mẫu Analytics còn thiếu tại thời điểm truy xuất. `workingTreeChanged` cho biết tệp do Git theo dõi có thay đổi lúc bắt đầu đo.
 
 Nếu dùng một Worker mới với bộ năm D1 thử đã chuẩn bị sẵn, đặt `SODITEC_CLOUD_D1_PREFIX` bằng tiền tố chung của các DB và thêm hậu tố riêng vào tên Worker mới. Điều kiện DB trống và kiểm tra binding vẫn áp dụng.
 

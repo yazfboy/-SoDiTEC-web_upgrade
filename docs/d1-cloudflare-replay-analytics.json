@@ -1,0 +1,37 @@
+{
+  "capturedAt": "2026-12-12T10:40:11.9485631Z",
+  "workloadWindow": {
+    "start": "2026-12-12T10:35:00.766Z",
+    "end": "2026-12-12T10:36:04.247Z"
+  },
+  "analyticsWindow": {
+    "start": "2026-12-12T10:35:00.766Z",
+    "end": "2026-12-12T10:37:34.247Z"
+  },
+  "analytics": {
+    "aggregate": [
+      {
+        "quantiles": {
+          "cpuTimeP50": 979,
+          "cpuTimeP99": 3335
+        },
+        "sum": {
+          "errors": 0,
+          "requests": 5090,
+          "subrequests": 5050
+        }
+      }
+    ],
+    "outcomes": [
+      {
+        "dimensions": {
+          "status": "success"
+        },
+        "sum": {
+          "errors": 0,
+          "requests": 5090
+        }
+      }
+    ]
+  }
+}

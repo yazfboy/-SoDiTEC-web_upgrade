@@ -1,0 +1,147 @@
+{
+  "startedAt": "2026-12-12T10:32:51.688Z",
+  "source": {
+    "commit": "391939769f7376933eb6996a198b888877f47fde",
+    "workingTreeChanged": false
+  },
+  "environment": {
+    "host": "win32",
+    "release": "10.0.26300",
+    "cpu": "Intel(R) Core(TM) i9-8950HK CPU @ 2.90GHz",
+    "threads": 12,
+    "ramGiB": 16,
+    "node": "v24.20.0",
+    "server": "HTTPS; Cloudflare Workers Free and five hosted D1",
+    "connections": "opening over HTTP/2; separate pool of up to 192 HTTPS connections for submissions",
+    "faultInjection": "client discards a committed HTTP response",
+    "edge": "HKG",
+    "origin": "https://soditec-load-review-20261212-replay.controltrongson.workers.dev"
+  },
+  "scenarios": [
+    {
+      "scenario": "spike",
+      "size": 5000,
+      "openingWindowMs": 125000,
+      "submitWindowMs": 60000,
+      "active": 5000,
+      "activeAt": "2026-12-12T10:34:58.289Z",
+      "firstClickAt": "2026-12-12T10:35:00.766Z",
+      "lastClickAt": "2026-12-12T10:36:00.661Z",
+      "clickSpanMs": 59895.14,
+      "clicksBeforeDeadline": 5000,
+      "scheduledInFinal8s": 4000,
+      "clicksInFinal8s": 4000,
+      "openP95Ms": 204.78,
+      "submitP95Ms": 188.96,
+      "confirmed": 5000,
+      "within2s": 5000,
+      "submitFromDueP95Ms": 198.28,
+      "openErrors": 0,
+      "missingConfirmation": 0,
+      "totalPostErrors": 50,
+      "injectedErrors": 50,
+      "unexpectedPostErrors": 0,
+      "errorExamples": [
+        "response intentionally dropped"
+      ],
+      "requests": {
+        "static": 25000,
+        "staticRetries": 0,
+        "warmup": 192,
+        "post": 5050,
+        "csv": 40
+      },
+      "peakPostsPerSecond": 520,
+      "p95ScheduleLagMs": 13.1,
+      "d1": {
+        "calls": 1950,
+        "maxBatchSize": 10,
+        "p95CallMs": 51,
+        "rowsRead": 15254,
+        "rowsWritten": 5000
+      },
+      "workerP95Ms": 153,
+      "data": {
+        "db": 5000,
+        "csv": 5000,
+        "lost": 0,
+        "csvMissing": 0,
+        "unexpected": 0,
+        "dbDuplicates": 0,
+        "csvDuplicates": 0,
+        "receiptDuplicates": 0,
+        "mismatches": 0,
+        "recoveredDrops": 50,
+        "faultTestFailures": 0
+      },
+      "logicalDbBytes": 1179648,
+      "sqliteFilesBytes": null,
+      "csvBytes": 814382,
+      "csvMs": 2234.18,
+      "pass": true
+    }
+  ],
+  "cloudflareEvidence": {
+    "before": {
+      "capturedAt": "2026-12-12T10:32:52.910Z",
+      "subscriptions": [],
+      "deployment": {
+        "id": "7898dbd3-9884-47a9-8922-a769cf0b6214",
+        "created_on": "2026-12-12T10:31:52.452895Z",
+        "versions": [
+          {
+            "version_id": "fc5b2df2-e7ff-496f-9750-166962373ebb",
+            "percentage": 100
+          }
+        ]
+      }
+    },
+    "after": {
+      "capturedAt": "2026-12-12T10:36:04.672Z",
+      "subscriptionCount": 0,
+      "deployment": {
+        "id": "7898dbd3-9884-47a9-8922-a769cf0b6214",
+        "created_on": "2026-12-12T10:31:52.452895Z",
+        "versions": [
+          {
+            "version_id": "fc5b2df2-e7ff-496f-9750-166962373ebb",
+            "percentage": 100
+          }
+        ]
+      }
+    },
+    "window": {
+      "start": "2026-12-12T10:35:00.766Z",
+      "end": "2026-12-12T10:36:04.247Z"
+    },
+    "analytics": {
+      "capturedAt": "2026-12-12T10:37:07.765Z",
+      "aggregate": [
+        {
+          "quantiles": {
+            "cpuTimeP50": 1126,
+            "cpuTimeP99": 2905
+          },
+          "sum": {
+            "errors": 0,
+            "requests": 576,
+            "subrequests": 576
+          }
+        }
+      ],
+      "outcomes": [
+        {
+          "dimensions": {
+            "status": "success"
+          },
+          "sum": {
+            "errors": 0,
+            "requests": 615
+          }
+        }
+      ]
+    },
+    "errors": []
+  },
+  "updatedAt": "2026-12-12T10:37:07.765Z"
+}
