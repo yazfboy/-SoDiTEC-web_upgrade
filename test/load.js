@@ -38,7 +38,7 @@ if (mode === 'cloudflare') {
   const { Agent, setGlobalDispatcher } = await import('undici');
   dispatcher = new Agent({ connections: 12, allowH2: true, maxConcurrentStreams: 80 });
   setGlobalDispatcher(dispatcher);
-  httpAgent = new HttpsAgent({ keepAlive: true, maxSockets: 128 });
+  httpAgent = new HttpsAgent({ keepAlive: true, maxSockets: 192 });
   submitTransport = socketFetch(httpsRequest, httpAgent);
 } else if (mode.startsWith('workerd')) {
   httpAgent = new HttpAgent({ keepAlive: true, maxSockets: 128 });
@@ -61,7 +61,7 @@ const report = {
     server: mode === 'node' ? 'loopback; Node.js; five SQLite files, WAL, synchronous FULL, 12 ms write batches' :
       mode === 'cloudflare' ? 'HTTPS; Cloudflare Workers Free and five hosted D1' :
         `loopback; Wrangler 4.173.1 Workerd; five simulated D1; ${mode}`,
-    connections: mode === 'cloudflare' ? 'opening over HTTP/2; separate pool of up to 128 HTTPS connections for submissions' :
+    connections: mode === 'cloudflare' ? 'opening over HTTP/2; separate pool of up to 192 HTTPS connections for submissions' :
       mode === 'node' ? 'Node default' : 'up to 128 HTTP/1.1 connections',
     faultInjection: mode === 'node' ? 'server closes socket after commit' : 'client discards a committed HTTP response'
   },
@@ -151,6 +151,7 @@ async function submitSession(context, session, events) {
     const timing = response.headers.get('X-SoDiTEC-Measure');
     if (timing) {
       const measurement = JSON.parse(timing);
+      if (Number.isFinite(measurement.workerMs)) events.workerTimes.push(measurement.workerMs);
       events.d1.set(measurement.id ?? events.posts.length + ':' + payload.studentCode, measurement);
     }
     const result = await response.json().catch(() => null);
@@ -163,7 +164,7 @@ async function submitSession(context, session, events) {
     const injected = context.dropAtClient ? failure?.message === 'Response intentionally dropped after commit' :
       attempt === 0 && drop && failure?.name === 'TypeError';
     session.errors.push(injected ? 'response intentionally dropped' :
-      failure?.cause?.code ?? failure?.message ?? String(failure));
+      (typeof failure?.cause?.code === 'string' ? failure.cause.code : failure?.message ?? String(failure)));
   });
   if (outcome?.ok) {
     session.confirmation = outcome.result;
@@ -201,7 +202,7 @@ function audit(rows, csv, sessions, dropped) {
     db: rows.length, csv: csvRows.length, lost: 0, csvMissing: 0, unexpected: 0,
     dbDuplicates: rows.length - byStudent.size, csvDuplicates: csvRows.length - csvByStudent.size,
     receiptDuplicates: rows.length - new Set(rows.map(({ receipt }) => receipt)).size,
-    mismatches: 0, recoveredDrops: 0
+    mismatches: 0, recoveredDrops: 0, faultTestFailures: 0
   };
   const studentSet = new Set(sessions.map((session) => session.draft.studentCode));
   for (const code of new Set([...byStudent.keys(), ...csvByStudent.keys()])) {
@@ -222,13 +223,17 @@ function audit(rows, csv, sessions, dropped) {
       assert.deepEqual(inExport, [studentCode, attemptId, saved.submitted_at, saved.receipt,
         ...Object.values(session.expected), String(session.expectedScore), '5']);
       assert.deepEqual(session.confirmation, { receipt: saved.receipt, submittedAt: saved.submitted_at });
-      if (session.drop) {
+    } catch {
+      result.mismatches++;
+    }
+    if (session.drop) {
+      try {
         assert.equal(session.errors[0], 'response intentionally dropped');
         assert.deepEqual(session.confirmation, dropped.get(studentCode));
         result.recoveredDrops++;
+      } catch {
+        result.faultTestFailures++;
       }
-    } catch {
-      result.mismatches++;
     }
   }
   return result;
@@ -239,7 +244,7 @@ async function measure(size, scenario) {
     mode === 'cloudflare' ? await (await import('./cloudflare-fixture.js')).cloudflareFixture() :
       await (await import('./workerd-fixture.js')).workerdFixture(mode === 'workerd-direct');
   if (context.edge) Object.assign(report.environment, { edge: context.edge, origin: context.origin });
-  const events = { openRequests: 0, openRetries: 0, warmupRequests: 0, posts: [], d1: new Map() };
+  const events = { openRequests: 0, openRetries: 0, warmupRequests: 0, posts: [], d1: new Map(), workerTimes: [] };
   const openErrors = [];
   try {
     const openingWindowMs = size * (mode === 'cloudflare' ? 25 : mode.startsWith('workerd') ? 20 : 5);
@@ -263,7 +268,7 @@ async function measure(size, scenario) {
       openErrorExamples: [...new Set(openErrors)].slice(0, 6) }));
 
     if (mode === 'cloudflare' && active.length === size) {
-      await Promise.all(Array.from({ length: 80 }, async () => {
+      await Promise.all(Array.from({ length: 192 }, async () => {
         events.warmupRequests++;
         const response = await submitTransport(context.origin + '/exam.json', {
           signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'SoDiTEC-LoadTest/1.0' }
@@ -334,6 +339,7 @@ async function measure(size, scenario) {
         rowsRead: d1[0].rowsRead === undefined ? null : d1.reduce((sum, m) => sum + m.rowsRead, 0),
         rowsWritten: d1[0].rowsWritten === undefined ? null : d1.reduce((sum, m) => sum + m.rowsWritten, 0)
       } : undefined,
+      workerP95Ms: percentile(events.workerTimes, 0.95),
       data, logicalDbBytes: logicalBytes, sqliteFilesBytes: context.dataDir ? await sqliteFileBytes(context.dataDir) : null,
       csvBytes: Buffer.byteLength(csv), csvMs
     };
@@ -341,7 +347,7 @@ async function measure(size, scenario) {
       (scenario !== 'spike' || result.clicksInFinal8s >= size * 0.8) &&
       result.within2s >= Math.ceil(size * 0.95) && result.missingConfirmation === 0 &&
       result.unexpectedPostErrors === 0 && data.db === size && data.csv === size &&
-      injected === Math.floor(size / 100) && data.recoveredDrops === injected &&
+      injected === Math.floor(size / 100) && data.recoveredDrops === injected && data.faultTestFailures === 0 &&
       ['lost', 'csvMissing', 'unexpected', 'dbDuplicates', 'csvDuplicates', 'receiptDuplicates', 'mismatches']
         .every((metric) => data[metric] === 0);
     return result;

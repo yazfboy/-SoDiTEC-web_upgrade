@@ -11,7 +11,8 @@ const INSERT = `INSERT INTO submissions
   SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'),
     json_extract(value, '$[2]'), json_extract(value, '$[3]'),
     json_extract(value, '$[4]'), json_extract(value, '$[5]')
-  FROM json_each(?) WHERE true ON CONFLICT(student_code) DO NOTHING`;
+  FROM json_each(?) WHERE true ON CONFLICT(student_code) DO NOTHING
+  RETURNING student_code, attempt_id, receipt, submitted_at, answers_json`;
 const RECEIPTS = `SELECT student_code, attempt_id, receipt, submitted_at, answers_json
   FROM submissions WHERE student_code IN (SELECT value FROM json_each(?))`;
 
@@ -39,16 +40,17 @@ export class SubmissionBatcher extends DurableObject {
       try {
         const values = pending.map(({ submission }) => submission);
         const started = Date.now();
-        // Read the winning row for each code in the same D1 transaction as the insert.
-        const [write, read] = await db.batch([
-          db.prepare(INSERT).bind(JSON.stringify(values)),
-          db.prepare(RECEIPTS).bind(JSON.stringify(values.map(([code]) => code)))
-        ]);
-        const rows = new Map(read.results.map((row) => [row.student_code, row]));
+        const write = await db.prepare(INSERT).bind(JSON.stringify(values)).all();
+        const rows = new Map(write.results.map((row) => [row.student_code, row]));
+        const existing = [...new Set(values.map(([code]) => code).filter((code) => !rows.has(code)))];
+        // D1 returns newly committed rows directly. Read older rows only for conflicts.
+        const read = existing.length ? await db.prepare(RECEIPTS).bind(JSON.stringify(existing)).all() : null;
+        for (const row of read?.results ?? []) rows.set(row.student_code, row);
         const timing = this.env.SODITEC_MEASURE === '1' ? {
           id: crypto.randomUUID(), size: pending.length, elapsed: Date.now() - started,
-          rowsRead: write.meta.rows_read + read.meta.rows_read,
-          rowsWritten: write.meta.rows_written + read.meta.rows_written
+          calls: read ? 2 : 1,
+          rowsRead: write.meta.rows_read + (read?.meta.rows_read ?? 0),
+          rowsWritten: write.meta.rows_written
         } : undefined;
         for (const { submission: [code], resolve } of pending) {
           resolve({ row: rows.get(code), timing });

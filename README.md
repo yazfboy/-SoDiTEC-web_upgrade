@@ -36,7 +36,7 @@ npm run test:load -- --workerd --spike-only
 ## Kiến trúc và hạn mức 0 đồng
 
 - Cloudflare Workers Static Assets trả HTML, CSS, JavaScript và đề công khai. Chọn, điền, chuyển câu và lưu nháp chạy trên thiết bị. Worker chỉ xử lý nộp bài và xuất CSV trong luồng chính. Đáp án đúng nằm trong mã Worker; trình duyệt chỉ nhận mã xác nhận.
-- Mã học sinh được phân đều vào 5 D1 theo phần dư của số thứ tự. Mỗi DB có 1.000 mã và một Durable Object để gom các lượt đến gần nhau. Mỗi giao dịch D1 chèn tối đa 96 bài rồi đọc lại các biên nhận đã lưu. Worker chỉ trả “Đã nhận bài” sau khi giao dịch hoàn tất. Khóa chính giữ đúng một bài cho mỗi mã học sinh. Lượt gửi lại trùng mã lượt và đáp án nhận đúng mã xác nhận cũ.
+- Mã học sinh được phân đều vào 5 D1 theo phần dư của số thứ tự. Mỗi DB có 1.000 mã và một Durable Object để gom các lượt đến gần nhau. Mỗi lệnh D1 chèn tối đa 96 bài và trả biên nhận mới. Các mã đã có bài được đọc lại khi cần. Worker chỉ trả “Đã nhận bài” sau khi D1 lưu xong. Khóa chính giữ đúng một bài cho mỗi mã học sinh. Lượt gửi lại trùng mã lượt và đáp án nhận đúng mã xác nhận cũ.
 - Trang quản lý dùng bí mật `ADMIN_TOKEN` và xuất từng trang 125 bài để giới hạn lượng dữ liệu cần xử lý trong mỗi lần gọi Worker. Trình duyệt ghép thành một CSV UTF-8 có BOM. Giá trị bắt đầu bằng ký tự công thức hoặc dấu nháy đơn được thêm một dấu nháy đơn để bảng tính đọc an toàn.
 
 ### Dự trù cho một ca 5.000 mã

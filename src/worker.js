@@ -41,6 +41,7 @@ async function readBody(request) {
 }
 
 async function submit(request, env) {
+  const received = Date.now();
   const body = await readBody(request);
   const code = normalizeCode(body?.studentCode);
   const number = studentNumber(code);
@@ -84,7 +85,8 @@ async function submit(request, env) {
 
   if (row?.attempt_id === body.attemptId && row.answers_json === answersJson) {
     const response = json({ receipt: row.receipt, submittedAt: row.submitted_at });
-    if (timing) response.headers.set('X-SoDiTEC-Measure', JSON.stringify(timing));
+    if (timing) response.headers.set('X-SoDiTEC-Measure',
+      JSON.stringify({ ...timing, workerMs: Date.now() - received }));
     return response;
   }
   return json({ error: 'Mã học sinh này đã có một bài nộp. Liên hệ người quản lý để đối chiếu.' }, 409);
